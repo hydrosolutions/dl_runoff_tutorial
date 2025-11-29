@@ -30,6 +30,9 @@ env/
 .ipynb_checkpoints
 *.ipynb_checkpoints/
 
+# Marimo session files
+__marimo__/
+
 # Data files
 data/raw/*
 data/processed/*

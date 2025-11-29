@@ -44,24 +44,19 @@ Hydrologists with:
 - [x] Key papers timeline (2018-2024)
 - [x] References and further reading
 
-### Notebook 02: Connecting DL to What You Know
-- [ ] Mental model: From regression to neural networks
-  - Linear regression → single neuron
-  - Multiple regression → single layer
-  - Adding non-linearity → activation functions
-- [ ] Comparison table: Traditional vs DL approaches
-  | Method | Strengths | Limitations | When to use |
-  |--------|-----------|-------------|-------------|
-  | Regression | Interpretable, fast | Linear assumptions | Simple relationships |
-  | ARIMA | Temporal patterns | Stationarity assumed | Short-term forecasting |
-  | Conceptual (HBV, GR4J, SWAT) | Process-based, transferable | Calibration intensive | Ungauged basins |
-  | Distributed (TOPKAPI, mHM) | Spatial detail | Data/compute heavy | Land use scenarios |
-  | LSTM/DL | Pattern learning, minimal assumptions | Black box, data hungry | Large datasets, complex patterns |
-- [ ] Key DL concepts for hydrologists:
-  - Loss functions ≈ objective functions in calibration
-  - Backpropagation ≈ automatic parameter adjustment
-  - Epochs ≈ calibration iterations
-  - Overfitting ≈ over-calibration
+### Notebook 02: From Regression to Neural Networks ✅
+- [x] Mental model: From regression to neural networks
+  - Linear regression → single neuron (with visualization)
+  - Multiple regression → multiple inputs
+  - Adding non-linearity → activation functions (ReLU, sigmoid, tanh)
+- [x] Demonstration of non-linear fitting with simple NN
+- [x] Comparison table: Traditional vs DL approaches
+- [x] Training = Calibration analogy (loss curves, parameter convergence)
+- [x] LSTM introduction: Memory in neural networks
+  - Cell state ↔ catchment storage
+  - Gates ↔ hydrological fluxes
+- [x] Key DL concepts for hydrologists with analogies
+- [x] Interactive visualizations with synthetic data
 
 ### Notebook 03: Data Preparation (CAMELS-CH)
 - [ ] Introduction to CAMELS datasets (history, variants)

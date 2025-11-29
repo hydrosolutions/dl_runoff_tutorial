@@ -1,0 +1,359 @@
+# Deep Learning for Runoff Forecasting Tutorial
+
+A hands-on tutorial for learning deep learning techniques applied to runoff forecasting using public datasets.
+
+## 📚 Overview
+
+This tutorial teaches you how to use deep learning (specifically LSTM neural networks) to forecast river runoff. You'll learn to work with hydrological time series data, implement neural networks using PyTorch, and visualize results using modern spatial visualization tools.
+
+## 🎯 Learning Objectives
+
+By completing this tutorial, you will:
+- Understand the basics of runoff forecasting and its importance
+- Load and explore hydrological datasets
+- Prepare time series data for deep learning
+- Build and train LSTM models for runoff prediction
+- Evaluate model performance using standard metrics
+- Create spatial visualizations with contextily
+- Gain experience with serena for data analysis
+- Learn to use context7 via MCP for LLM-assisted development
+
+## 📋 Prerequisites
+
+- Basic Python programming knowledge
+- Familiarity with NumPy and Pandas
+- Understanding of basic machine learning concepts
+- (Optional) Basic knowledge of neural networks
+
+## 🛠️ Setup
+
+This project uses [uv](https://github.com/astral-sh/uv) for fast, reliable Python package management with lock file support for reproducibility.
+
+### Installation
+
+1. **Install uv** (if not already installed):
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+2. **Clone this repository**:
+   ```bash
+   git clone <your-repo-url>
+   cd dl_runoff_tutorial
+   ```
+
+3. **Create virtual environment and install dependencies**:
+   ```bash
+   # Create virtual environment with Python 3.12
+   uv venv --python 3.12
+   
+   # Activate the environment
+   source .venv/bin/activate  # On macOS/Linux
+   # or
+   .venv\Scripts\activate  # On Windows
+   
+   # Install all dependencies from uv.lock (ensures exact reproducibility)
+   uv sync
+   ```
+
+### What is `uv sync`?
+
+`uv sync` installs the **exact versions** of all dependencies specified in `uv.lock`, ensuring everyone gets an identical environment. This includes:
+- Direct dependencies from `pyproject.toml`
+- All transitive dependencies
+- Exact versions with cryptographic hashes for security
+
+The `uv.lock` file is version-controlled with the repository, guaranteeing reproducibility across different machines and time.
+
+### Verify Installation
+
+```bash
+python -c "import torch; import pandas; import contextily; print('All dependencies installed successfully!')"
+```
+
+## 🔄 Dependency Management
+
+### Adding New Dependencies
+
+```bash
+# Add a new package (updates both pyproject.toml and uv.lock)
+uv add package-name
+
+# Add a development dependency
+uv add --dev package-name
+
+# Sync environment after changes
+uv sync
+```
+
+### Updating Dependencies
+
+```bash
+# Update all packages to latest compatible versions
+uv lock --upgrade
+
+# Update specific package
+uv lock --upgrade-package torch
+
+# Apply the updates
+uv sync
+```
+
+### After Pulling Changes
+
+```bash
+git pull
+
+# Sync to match the updated uv.lock
+uv sync
+```
+
+## 🤖 LLM-Assisted Development with MCP
+
+This tutorial leverages AI coding assistants enhanced with MCP (Model Context Protocol) servers for improved code intelligence and documentation access.
+
+### About MCP
+
+The [Model Context Protocol](https://modelcontextprotocol.io/) allows AI assistants to access external tools and context. This project uses two MCP servers:
+
+1. **context7**: Provides library documentation for dependencies
+2. **serena**: Provides deep code intelligence for the project codebase
+
+### Pre-configured MCP Setup
+
+The project includes a pre-configured `.vscode-mcp.json` file that works automatically with VS Code and Claude Code:
+
+```json
+{
+    "mcp": {
+        "servers": {
+            "context7": {
+                "type": "http",
+                "url": "https://mcp.context7.com/mcp"
+            },
+            "serena": {
+                "type": "stdio",
+                "command": "uvx",
+                "args": [
+                    "--from", "git+https://github.com/oraios/serena",
+                    "serena", "start-mcp-server",
+                    "--project-root", "${workspaceFolder}"
+                ]
+            }
+        }
+    }
+}
+```
+
+### context7 MCP
+
+[context7](https://github.com/upstash/context7) provides library documentation and codebase context to LLMs. It:
+- Runs as an HTTP-based MCP server (no local installation required)
+- Automatically provides documentation for PyTorch, pandas, contextily, etc.
+- Helps AI assistants give accurate, up-to-date code examples
+
+**Testing the connection (optional):**
+```bash
+npx -y @modelcontextprotocol/inspector npx @upstash/context7-mcp
+```
+
+### serena MCP
+
+[Serena](https://github.com/oraios/serena) provides deep code intelligence by analyzing your project locally. It enables AI assistants to:
+- Navigate symbol definitions and references
+- Understand call hierarchies and code flow
+- Perform semantic code search
+- Explore codebase architecture
+
+**Prerequisites:** Serena requires [uv](https://github.com/astral-sh/uv) to be installed (which you already have if following this tutorial).
+
+**How it works:** When you open the project in VS Code with Claude Code, serena automatically:
+1. Launches via `uvx` (no separate installation needed)
+2. Indexes the project codebase
+3. Provides code intelligence tools to the AI assistant
+
+**First-time setup:** The first launch may take a moment as `uvx` downloads serena from GitHub. Subsequent launches are faster.
+
+### How MCP Integration Works
+
+Once VS Code detects the `.vscode-mcp.json` configuration:
+- **context7** provides library documentation when you ask about dependencies
+- **serena** helps the AI understand your specific codebase structure
+
+This enables AI assistants to give more accurate, context-aware responses without you needing to manually share code snippets.
+
+### Alternative: Manual Context Sharing
+
+If MCP isn't working, you can still provide context by:
+
+1. **Using VS Code's `#file` command** in Copilot Chat to reference specific files
+2. **Manually referencing** key project files:
+   - `src/data_loader.py`
+   - `src/models.py`
+   - `src/visualization.py`
+   - Individual notebook files you're working on
+
+### Claude Code Usage Monitor (Optional)
+
+[Claude Code Usage Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor) is a terminal tool that displays real-time token usage statistics for Claude Code. It helps you track API consumption and stay within your plan limits.
+
+**Installation:**
+```bash
+uv tool install claude-monitor
+```
+
+**Usage:**
+```bash
+# Run with default settings
+claude-monitor
+
+# Or use shorter aliases
+ccm                    # Shortest
+cmonitor               # Short
+
+# Specify your subscription plan
+ccm --plan pro         # Claude Pro
+ccm --plan max5        # Claude Max5
+ccm --plan max20       # Claude Max20
+
+# Different view modes
+ccm --view daily       # Daily breakdown
+ccm --view monthly     # Monthly overview
+ccm --view session     # Current session only
+
+# Customize appearance
+ccm --theme dark       # Dark theme
+ccm --timezone "Europe/London"  # Set timezone
+```
+
+The monitor runs as an interactive terminal UI, automatically reading from Claude Code's local usage logs. Your preferences are saved between sessions.
+
+### VS Code Tasks
+
+The project includes pre-configured VS Code tasks for common operations. Access them via `Cmd+Shift+P` (macOS) or `Ctrl+Shift+P` (Windows/Linux) → "Tasks: Run Task":
+
+| Task | Description |
+|------|-------------|
+| **Check Claude Usage** | Opens the Claude Code Usage Monitor in realtime view |
+| **Check Claude Usage (Daily)** | Opens the monitor with daily breakdown view |
+| **Run Marimo Notebook** | Launches the currently open notebook file with marimo |
+
+## 📁 Project Structure
+
+```
+dl_runoff_tutorial/
+├── .vscode/                # VS Code configuration
+│   └── tasks.json          # Pre-configured tasks (usage monitor, marimo)
+├── .vscode-mcp.json        # MCP configuration for context7 and serena
+├── .github/
+│   └── copilot-instructions.md  # Project-specific Copilot guidelines
+├── notebooks/              # Tutorial marimo notebooks
+│   ├── 01_introduction.py
+│   ├── 02_data_preparation.py
+│   └── 03_lstm_model.py
+├── src/                    # Source code modules
+│   ├── data_loader.py      # Data loading utilities
+│   ├── models.py           # Deep learning models
+│   └── visualization.py    # Plotting functions
+├── data/                   # Data directory
+│   ├── raw/                # Original datasets
+│   └── processed/          # Processed data
+├── models/                 # Saved model checkpoints
+│   └── saved/
+├── outputs/                # Output figures and results
+├── pyproject.toml          # Project dependencies (flexible constraints)
+├── uv.lock                 # Locked dependency versions (exact reproducibility)
+└── README.md
+```
+
+## 🚀 Getting Started
+
+### Tutorial Sequence
+
+Follow the notebooks in order:
+
+1. **01_introduction.py**: Introduction to runoff forecasting, dataset exploration, and spatial visualization with contextily
+2. **02_data_preparation.py**: Feature engineering, data cleaning, and sequence creation for LSTM models
+3. **03_lstm_model.py**: Building, training, and evaluating an LSTM model for runoff forecasting
+
+### Running Notebooks
+
+marimo notebooks are reactive Python notebooks that run as interactive web applications:
+
+```bash
+marimo edit notebooks/01_introduction.py
+```
+
+You can also edit them as regular Python files in VS Code - they're just Python scripts with special marimo decorators.
+
+## 📊 Dataset
+
+This tutorial is designed to work with public runoff datasets. Recommended sources:
+
+- **[CAMELS](https://ral.ucar.edu/solutions/products/camels)**: Catchment Attributes and Meteorology for Large-sample Studies
+- **[GRDC](https://www.bafg.de/GRDC/)**: Global Runoff Data Centre
+- **[USGS NWIS](https://waterdata.usgs.gov/nwis)**: National Water Information System
+
+Instructions for downloading and preparing your chosen dataset are provided in the first notebook.
+
+## 🔧 Key Technologies
+
+- **[uv](https://github.com/astral-sh/uv)**: Fast Python package manager with lock file support
+- **[marimo](https://marimo.io/)**: Reactive Python notebooks (>=0.9.0)
+- **[PyTorch](https://pytorch.org/)**: Deep learning framework (>=2.0.0)
+- **[serena](https://github.com/oraios/serena)**: Code intelligence MCP server for AI-assisted development
+- **[contextily](https://contextily.readthedocs.io/)**: Basemap imagery for matplotlib (>=1.4.0)
+- **[context7 MCP](https://github.com/upstash/context7)**: Library context via Model Context Protocol (HTTP)
+- **[Claude Code Usage Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor)**: Real-time token usage tracking
+- **Pandas, NumPy**: Data manipulation
+- **Matplotlib, Seaborn**: Visualization
+
+**Python Version**: Requires Python 3.12 or higher.
+
+**Dependency Versions**: Exact versions are specified in `uv.lock` for reproducibility. Use `uv sync` to install.
+
+## 📈 Model Architecture
+
+The tutorial implements an LSTM (Long Short-Term Memory) neural network, which is particularly effective for time series forecasting because it can:
+- Capture long-term temporal dependencies
+- Handle variable-length sequences
+- Learn complex patterns in hydrological data
+
+## 🤝 Contributing
+
+Contributions are welcome! Feel free to:
+- Report bugs or issues
+- Suggest improvements
+- Add new tutorial sections
+- Share your results
+
+When contributing:
+1. Make your changes
+2. Run `uv lock` if you modified dependencies
+3. Run `uv sync` to test the environment
+4. Commit both `pyproject.toml` and `uv.lock` together
+
+## 📝 License
+
+This project is licensed under the MIT License - see LICENSE file for details.
+
+## 🙏 Acknowledgments
+
+- Public datasets from CAMELS, GRDC, and USGS
+- PyTorch community
+- Open-source contributors to serena and contextily
+- Upstash for context7 MCP
+
+## 📚 Additional Resources
+
+- [Understanding LSTM Networks](http://colah.github.io/posts/2015-08-Understanding-LSTMs/)
+- [Time Series Forecasting with PyTorch](https://pytorch.org/tutorials/beginner/timeseries_tutorial.html)
+- [Hydrological Modeling Best Practices](https://hess.copernicus.org/)
+- [Model Context Protocol](https://modelcontextprotocol.io/)
+- [uv Documentation](https://github.com/astral-sh/uv)
+
+---
+
+**Happy Learning! 🎓**
+
+If you find this tutorial helpful, please star the repository and share it with others interested in hydrological forecasting and deep learning.
