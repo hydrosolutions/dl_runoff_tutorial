@@ -388,7 +388,7 @@ def _(
     # ------------------------------------------------------------------
 
     _project_root = Path(__file__).parent.parent
-    _data_dir = _project_root / "data" / "processed"
+    _data_dir = _project_root / "data" / "processed" / "timeseries"
 
     USE_SYNTHETIC = True  # Will be set to False if real data loads
     basin_data_all = {}   # basin_id -> DataFrame
