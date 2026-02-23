@@ -241,7 +241,6 @@ def train_model(
         mode="min",
         factor=0.5,
         patience=5,
-        verbose=False,
     )
 
     # History tracking
