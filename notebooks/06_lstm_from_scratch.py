@@ -414,8 +414,8 @@ def _(
         print("(This is perfectly fine for learning PyTorch and LSTM concepts.)\n")
 
         _rng = np.random.RandomState(42)
-        _n_days = 4000  # ~11 years of daily data
-        _dates = pd.date_range("1995-01-01", periods=_n_days, freq="D")
+        _n_days = 10_000  # ~27 years: covers train (..2005), val (2006-2010), test (2011+)
+        _dates = pd.date_range("1990-01-01", periods=_n_days, freq="D")
 
         def _make_synthetic_basin(basin_id: str, rng: np.random.RandomState) -> pd.DataFrame:
             """Generate a single synthetic basin with realistic seasonality."""
