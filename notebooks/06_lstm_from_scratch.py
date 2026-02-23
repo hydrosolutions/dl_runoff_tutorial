@@ -466,7 +466,8 @@ def _(
         print(f"Generated {len(basin_data_all)} synthetic basins, each with {_n_days} days.")
 
     # ── Pick a single "focus" basin for the first exercises ───────────────
-    FOCUS_BASIN = list(basin_data_all.keys())[0]
+    # Prefer basin "2034" for consistency with NB04 (HBV) and NB05 (XGBoost)
+    FOCUS_BASIN = "2034" if "2034" in basin_data_all else list(basin_data_all.keys())[0]
     df_focus = basin_data_all[FOCUS_BASIN].copy()
     print(f"\nFocus basin: {FOCUS_BASIN}")
     print(f"Date range:  {df_focus.index.min().date()} to {df_focus.index.max().date()}")
@@ -1210,14 +1211,22 @@ def _(
 
     xgb_test_pred = None
     xgb_test_obs = None
+    _xgb_dates = None
 
     if _xgb_path.exists():
         _xgb_df = pd.read_parquet(_xgb_path)
-        _xgb_test = _xgb_df[_xgb_df["split"] == "test"]
+        # Filter to same basin as LSTM focus basin
+        if "basin_id" in _xgb_df.columns:
+            _xgb_df = _xgb_df[_xgb_df["basin_id"] == FOCUS_BASIN]
+        _xgb_test = _xgb_df[_xgb_df["split"] == "test"].copy()
         if len(_xgb_test) > 0:
+            _xgb_test = _xgb_test.set_index("date").sort_index()
             xgb_test_pred = _xgb_test["predicted"].values
             xgb_test_obs = _xgb_test["observed"].values
-            print("Loaded XGBoost predictions from NB05.")
+            _xgb_dates = _xgb_test.index
+            print(f"Loaded XGBoost predictions from NB05 (basin {FOCUS_BASIN}).")
+        else:
+            print(f"XGBoost predictions found but no data for basin {FOCUS_BASIN}.")
     else:
         print(f"XGBoost predictions not found at {_xgb_path}.")
         print("Run NB05 first for a direct comparison, or review the qualitative notes below.")
@@ -1232,16 +1241,22 @@ def _(
     print(comparison_df.to_string())
 
     # ── Hydrograph comparison ─────────────────────────────────────────────
-    if xgb_test_pred is not None:
-        # Align on the shorter length
-        _n = min(len(dates_test), len(xgb_test_pred))
+    if xgb_test_pred is not None and _xgb_dates is not None:
+        # Align by date: find the overlapping period
+        _lstm_series = pd.Series(pred_test_orig, index=pd.DatetimeIndex(dates_test), name="lstm")
+        _obs_series = pd.Series(obs_test_orig, index=pd.DatetimeIndex(dates_test), name="obs")
+        _xgb_series = pd.Series(xgb_test_pred, index=pd.DatetimeIndex(_xgb_dates), name="xgb")
+
+        _aligned = pd.concat([_obs_series, _lstm_series, _xgb_series], axis=1).dropna()
+        print(f"\nOverlapping test period: {_aligned.index.min().date()} to {_aligned.index.max().date()} ({len(_aligned)} days)")
+
         _fig, _ax = plt.subplots(figsize=(14, 5))
-        _ax.plot(dates_test[:_n], obs_test_orig[:_n], "b-", alpha=0.7, linewidth=0.8, label="Observed")
-        _ax.plot(dates_test[:_n], pred_test_orig[:_n], "r-", alpha=0.7, linewidth=0.8, label="LSTM")
-        _ax.plot(dates_test[:_n], xgb_test_pred[:_n], "g--", alpha=0.7, linewidth=0.8, label="XGBoost")
+        _ax.plot(_aligned.index, _aligned["obs"], "b-", alpha=0.7, linewidth=0.8, label="Observed")
+        _ax.plot(_aligned.index, _aligned["lstm"], "r-", alpha=0.7, linewidth=0.8, label="LSTM")
+        _ax.plot(_aligned.index, _aligned["xgb"], "g--", alpha=0.7, linewidth=0.8, label="XGBoost")
         _ax.set_xlabel("Date")
-        _ax.set_ylabel("Discharge")
-        _ax.set_title("Test Period: LSTM vs XGBoost")
+        _ax.set_ylabel("Discharge (mm/day)")
+        _ax.set_title(f"Test Period: LSTM vs XGBoost (Basin {FOCUS_BASIN})")
         _ax.legend()
         _ax.grid(True, alpha=0.3)
         plt.tight_layout()
