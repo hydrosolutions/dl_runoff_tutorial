@@ -225,20 +225,20 @@ def _(torch):
 
     # Forward pass
     y_pred = w * x_demo + b
-    loss = ((y_pred - y_true) ** 2).mean()  # MSE
+    _loss = ((y_pred - y_true) ** 2).mean()  # MSE
 
     # Backward pass -- computes dL/dw and dL/db in one shot
-    loss.backward()
+    _loss.backward()
 
     print(f"Initial w={w.item():.2f}, b={b.item():.2f}")
-    print(f"Loss = {loss.item():.4f}")
+    print(f"Loss = {_loss.item():.4f}")
     print(f"dL/dw = {w.grad.item():.4f}   (tells us: increase w to reduce loss)")
     print(f"dL/db = {b.grad.item():.4f}   (tells us: increase b to reduce loss)")
     print(
         "\nWith these gradients a single optimizer step would move w toward 2.0 "
         "and b toward 1.0."
     )
-    return b, loss, w, x_demo, y_pred, y_true
+    return b, w, x_demo, y_pred, y_true
 
 
 @app.cell(hide_code=True)
@@ -322,8 +322,8 @@ def _(DataLoader, TensorDataset, torch):
     print(f"Batch size:   8")
     print(f"Batches per epoch: {len(loader_toy)}")
     print()
-    for i, (X_batch, y_batch) in enumerate(loader_toy):
-        print(f"  Batch {i}: X shape={X_batch.shape}, y shape={y_batch.shape}")
+    for _i, (_X_batch, _y_batch) in enumerate(loader_toy):
+        print(f"  Batch {_i}: X shape={_X_batch.shape}, y shape={_y_batch.shape}")
     return X_toy, dataset_toy, loader_toy, y_toy
 
 
@@ -884,21 +884,21 @@ def _(
         epoch_train_loss = 0.0
         n_batches = 0
 
-        for X_batch, y_batch in train_loader:
+        for _X_batch, _y_batch in train_loader:
             # Move data to device (CPU or GPU)
-            X_batch = X_batch.to(device)
-            y_batch = y_batch.to(device)
+            _X_batch = _X_batch.to(device)
+            _y_batch = _y_batch.to(device)
 
             # STEP 1: Forward pass
-            predictions = model_manual(X_batch)          # shape: (batch, 1)
+            predictions = model_manual(_X_batch)          # shape: (batch, 1)
             predictions = predictions.squeeze(-1)        # shape: (batch,)
 
             # STEP 2: Compute loss
-            loss = loss_fn(predictions, y_batch)
+            _loss = loss_fn(predictions, _y_batch)
 
             # STEP 3: Backpropagation -- compute gradients
             optimizer.zero_grad()   # clear old gradients
-            loss.backward()         # compute new gradients
+            _loss.backward()         # compute new gradients
 
             # (Optional but important) Gradient clipping to prevent
             # exploding gradients -- a common issue with LSTMs
@@ -907,7 +907,7 @@ def _(
             # STEP 4: Update parameters
             optimizer.step()
 
-            epoch_train_loss += loss.item()
+            epoch_train_loss += _loss.item()
             n_batches += 1
 
         avg_train = epoch_train_loss / n_batches
@@ -918,11 +918,11 @@ def _(
         n_val = 0
 
         with torch.no_grad():  # disable gradient tracking for speed
-            for X_batch, y_batch in val_loader:
-                X_batch = X_batch.to(device)
-                y_batch = y_batch.to(device)
-                preds = model_manual(X_batch).squeeze(-1)
-                epoch_val_loss += loss_fn(preds, y_batch).item()
+            for _X_batch, _y_batch in val_loader:
+                _X_batch = _X_batch.to(device)
+                _y_batch = _y_batch.to(device)
+                preds = model_manual(_X_batch).squeeze(-1)
+                epoch_val_loss += loss_fn(preds, _y_batch).item()
                 n_val += 1
 
         avg_val = epoch_val_loss / max(n_val, 1)
@@ -1328,8 +1328,8 @@ def _(
     N_STATIC = 4
     _rng = np.random.RandomState(42)
     static_attrs = {}
-    for i, bid in enumerate(basin_ids_all):
-        static_attrs[bid] = _rng.randn(N_STATIC).astype(np.float32)
+    for _i, _bid in enumerate(basin_ids_all):
+        static_attrs[_bid] = _rng.randn(N_STATIC).astype(np.float32)
 
     # ── Per-basin: normalise, create sequences, split ─────────────────────
     X_reg_train_list, y_reg_train_list, s_reg_train_list = [], [], []
@@ -1338,8 +1338,8 @@ def _(
     dates_reg_test_dict = {}  # for per-basin evaluation later
     basin_ids_test_list = []
 
-    for bid in basin_ids_all:
-        _df = basin_data_all[bid].copy()
+    for _bid in basin_ids_all:
+        _df = basin_data_all[_bid].copy()
 
         # Temporal split
         _df_tr = _df.loc[:DEFAULT_TRAIN_END].copy()
@@ -1376,12 +1376,12 @@ def _(
             _xl.append(_X)
             _yl.append(_y)
             # Broadcast static attributes to match number of sequences
-            _sl.append(np.tile(static_attrs[bid], (len(_X), 1)))
+            _sl.append(np.tile(static_attrs[_bid], (len(_X), 1)))
 
             if _part is _df_te:
                 # Store test dates per basin for evaluation
-                dates_reg_test_dict[bid] = _d
-                basin_ids_test_list.extend([bid] * len(_X))
+                dates_reg_test_dict[_bid] = _d
+                basin_ids_test_list.extend([_bid] * len(_X))
 
     # Concatenate
     X_reg_train = np.concatenate(X_reg_train_list)
@@ -1528,14 +1528,14 @@ def _(
     _basin_arr = np.array(basin_ids_test_list)
     per_basin_metrics = {}
 
-    for bid in basin_ids_all:
-        _mask = _basin_arr == bid
+    for _bid in basin_ids_all:
+        _mask = _basin_arr == _bid
         if _mask.sum() < 10:
             continue
         _obs = y_reg_test[_mask]
         _pred = reg_preds_all[_mask]
         _m = compute_all_metrics(_obs, _pred)
-        per_basin_metrics[bid] = _m
+        per_basin_metrics[_bid] = _m
 
     per_basin_df = pd.DataFrame(per_basin_metrics).T
     print("=== Per-Basin Regional LSTM Metrics (Test Set) ===\n")
@@ -1703,8 +1703,8 @@ def _(
     # ── Regional predictions ──────────────────────────────────────────────
     # Flatten all test dates across basins
     _all_dates = []
-    for bid in sorted(dates_reg_test_dict.keys()):
-        _all_dates.extend(dates_reg_test_dict[bid])
+    for _bid in sorted(dates_reg_test_dict.keys()):
+        _all_dates.extend(dates_reg_test_dict[_bid])
 
     # If the dates list matches the test array length, save
     if len(_all_dates) == len(reg_preds_all):
