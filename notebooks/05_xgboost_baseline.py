@@ -306,9 +306,9 @@ def _(RANDOM_SEED, Path, data_loader, np, pd, project_root):
         print("Generating synthetic data for demonstration...")
         USE_SYNTHETIC = True
 
-        for i, bid in enumerate(BASIN_IDS):
-            basin_timeseries[bid] = generate_synthetic_basin(
-                bid, n_years=15, seed=RANDOM_SEED + i
+        for _i, _bid in enumerate(BASIN_IDS):
+            basin_timeseries[_bid] = generate_synthetic_basin(
+                _bid, n_years=15, seed=RANDOM_SEED + _i
             )
         basin_attributes = generate_synthetic_attributes(
             BASIN_IDS, seed=RANDOM_SEED
@@ -841,23 +841,23 @@ def _(
     _attr_cols = [c for c in basin_attributes.columns
                   if basin_attributes[c].dtype in [np.float64, np.int64, float, int]]
 
-    for bid, ts_df in basin_timeseries.items():
+    for _bid, _ts_df in basin_timeseries.items():
         # Create tabular features
-        features_df = data_loader.create_tabular_features(ts_df)
+        _features_df = data_loader.create_tabular_features(_ts_df)
 
         # Add basin_id column
-        features_df["basin_id"] = bid
+        _features_df["basin_id"] = _bid
 
         # Add static attributes as features (same value for every row of this basin)
-        if bid in basin_attributes.index:
-            for attr_col in _attr_cols:
-                features_df[attr_col] = basin_attributes.loc[bid, attr_col]
+        if _bid in basin_attributes.index:
+            for _attr_col in _attr_cols:
+                _features_df[_attr_col] = basin_attributes.loc[_bid, _attr_col]
 
         # Temporal split
-        splits = data_loader.temporal_split(features_df)
-        all_train_frames.append(splits["train"])
-        all_val_frames.append(splits["val"])
-        all_test_frames.append(splits["test"])
+        _splits = data_loader.temporal_split(_features_df)
+        all_train_frames.append(_splits["train"])
+        all_val_frames.append(_splits["val"])
+        all_test_frames.append(_splits["test"])
 
     # Concatenate all basins
     train_regional = pd.concat(all_train_frames, ignore_index=False)
