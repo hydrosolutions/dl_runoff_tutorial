@@ -3,7 +3,7 @@ name = "dl-runoff-tutorial"
 version = "0.1.0"
 description = "Deep Learning Tutorial for Runoff Forecasting"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     "numpy>=1.24.0",
     "pandas>=2.0.0",
@@ -20,7 +20,7 @@ dependencies = [
     "pydrology @ git+https://github.com/CooperBigFoot/pydrology.git",
     "camelsch>=0.1.0",
     "xgboost>=2.0.0",
-    "shap>=0.42.0",
+    "shap>=0.50.0",
 ]
 
 [build-system]
