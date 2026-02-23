@@ -32,8 +32,8 @@ Serena runs locally via `uvx` and indexes the project for fast, accurate code na
 This project uses **uv** for all dependency management. Always use uv commands, never pip or conda:
 
 ```bash
-# Install dependencies
-uv sync
+# Install dependencies (GIT_LFS_SKIP_SMUDGE avoids downloading pydrology's test data)
+GIT_LFS_SKIP_SMUDGE=1 uv sync
 
 # Add new package
 uv add package-name

@@ -46,15 +46,26 @@ This project uses [uv](https://github.com/astral-sh/uv) for fast, reliable Pytho
    ```bash
    # Create virtual environment with Python 3.12
    uv venv --python 3.12
-   
+
    # Activate the environment
    source .venv/bin/activate  # On macOS/Linux
    # or
    .venv\Scripts\activate  # On Windows
-   
+
    # Install all dependencies from uv.lock (ensures exact reproducibility)
-   uv sync
+   GIT_LFS_SKIP_SMUDGE=1 uv sync
    ```
+
+   > **Why `GIT_LFS_SKIP_SMUDGE=1`?** The `pydrology` package (used for HBV-Light
+   > calibration in Notebook 04) is installed from its git repository, which contains
+   > large data files tracked with git-lfs. Setting this variable tells git to skip
+   > downloading those files -- we only need the Python code, not the test data.
+   > If you have git-lfs installed, `uv sync` will also work without the variable,
+   > though it will download ~300 MB of unnecessary data files.
+
+   > **Rust toolchain**: `pydrology` has a Rust backend that is compiled during
+   > installation. If you don't have a Rust toolchain, install one via
+   > [rustup](https://rustup.rs/). The build is automatic during `uv sync`.
 
 ### What is `uv sync`?
 
@@ -242,27 +253,30 @@ The project includes pre-configured VS Code tasks for common operations. Access 
 
 ```
 dl_runoff_tutorial/
-├── .vscode/                # VS Code configuration
-│   └── tasks.json          # Pre-configured tasks (usage monitor, marimo)
-├── .vscode-mcp.json        # MCP configuration for context7 and serena
-├── .github/
-│   └── copilot-instructions.md  # Project-specific Copilot guidelines
-├── notebooks/              # Tutorial marimo notebooks
+├── notebooks/              # Tutorial marimo notebooks (01-14)
 │   ├── 01_introduction.py
-│   ├── 02_data_preparation.py
-│   └── 03_lstm_model.py
-├── src/                    # Source code modules
-│   ├── data_loader.py      # Data loading utilities
-│   ├── models.py           # Deep learning models
-│   └── visualization.py    # Plotting functions
-├── data/                   # Data directory
-│   ├── raw/                # Original datasets
+│   ├── 02_from_regression_to_nn.py
+│   ├── 03_data_preparation.py
+│   ├── 04_conceptual_model_baseline.py  # HBV-Light (pydrology)
+│   ├── 05_xgboost_baseline.py
+│   ├── 06_lstm_from_scratch.py
+│   ├── ...                 # 07-12: evaluation, advanced models, physics
+│   ├── 13_grand_comparison.py
+│   └── 14_practical_guide.py
+├── src/                    # Reusable modules
+│   ├── data_loader.py      # CAMELS-CH loading, splitting, sequences
+│   ├── metrics.py          # NSE, KGE, PBIAS, flow duration curves
+│   ├── training.py         # Training utilities
+│   └── evaluation.py       # Evaluation helpers
+├── data/                   # Data directory (not committed)
+│   ├── raw/                # Original CAMELS-CH download
 │   └── processed/          # Processed data
-├── models/                 # Saved model checkpoints
-│   └── saved/
-├── outputs/                # Output figures and results
-├── pyproject.toml          # Project dependencies (flexible constraints)
-├── uv.lock                 # Locked dependency versions (exact reproducibility)
+├── outputs/                # Generated figures and predictions
+│   └── predictions/        # Standardized parquet files per model
+├── models/saved/           # Model checkpoints
+├── planning/               # Implementation plan
+├── pyproject.toml          # Project dependencies
+├── uv.lock                 # Locked versions (exact reproducibility)
 └── README.md
 ```
 
@@ -270,11 +284,31 @@ dl_runoff_tutorial/
 
 ### Tutorial Sequence
 
-Follow the notebooks in order:
+Follow the notebooks in order. Notebooks marked *(optional)* can be skipped without
+breaking the flow -- the grand comparison (NB13) will still work with whichever models
+you choose to run.
 
-1. **01_introduction.py**: Introduction to runoff forecasting, dataset exploration, and spatial visualization with contextily
-2. **02_data_preparation.py**: Feature engineering, data cleaning, and sequence creation for LSTM models
-3. **03_lstm_model.py**: Building, training, and evaluating an LSTM model for runoff forecasting
+#### Phase 1: Foundations
+1. **01_introduction.py**: Why deep learning for hydrology? Motivation and roadmap
+2. **02_from_regression_to_nn.py**: Connecting traditional methods to neural networks
+3. **03_data_preparation.py**: Loading and exploring CAMELS-CH data
+
+#### Phase 2: Baselines
+4. **04_conceptual_model_baseline.py**: Calibrating HBV-Light -- the proper hydrological baseline
+5. **05_xgboost_baseline.py**: XGBoost as a machine learning baseline with SHAP interpretation
+
+#### Phase 3: Deep Learning Models
+6. **06_lstm_from_scratch.py**: Your first LSTM in PyTorch
+7. **07_evaluation_deep_dive.py**: Rigorous evaluation with hydrological metrics
+8. **08_tft_and_tide.py** *(optional)*: Temporal Fusion Transformer and TiDE
+9. **09_tsmixer_and_mamba.py** *(optional)*: TSMixer and Mamba architectures
+
+#### Phase 4: Physics-Informed & Beyond
+10. **10_physics_informed_dl.py**: Mass conservation and physics-guided constraints
+11. **11_differentiable_models.py** *(optional)*: HBV in PyTorch -- differentiable calibration
+12. **12_nonstationarity.py**: Non-stationarity and model robustness
+13. **13_grand_comparison.py**: Head-to-head comparison of all models
+14. **14_practical_guide.py**: Applying DL to your own data
 
 ### Running Notebooks
 
@@ -288,25 +322,27 @@ You can also edit them as regular Python files in VS Code - they're just Python 
 
 ## 📊 Dataset
 
-This tutorial is designed to work with public runoff datasets. Recommended sources:
+This tutorial uses **CAMELS-CH** (Catchment Attributes and Meteorology for Large-sample
+Studies -- Switzerland), a public large-sample hydrology dataset with 331 catchments.
 
-- **[CAMELS](https://ral.ucar.edu/solutions/products/camels)**: Catchment Attributes and Meteorology for Large-sample Studies
-- **[GRDC](https://www.bafg.de/GRDC/)**: Global Runoff Data Centre
-- **[USGS NWIS](https://waterdata.usgs.gov/nwis)**: National Water Information System
+- **Reference**: Hoege, M., et al. (2023). CAMELS-CH: hydro-meteorological time series and landscape attributes for 331 catchments in hydrologic Switzerland. *ESSD*, 15, 5755-5784.
+- **Data**: [Zenodo](https://doi.org/10.5281/zenodo.7784632)
+- **Python package**: [`camelsch`](https://pypi.org/project/camelsch/) (handles download and loading)
 
-Instructions for downloading and preparing your chosen dataset are provided in the first notebook.
+Notebook 03 walks you through downloading and exploring the data. All modeling notebooks
+(04+) include a **synthetic data fallback**, so you can run them even without downloading
+CAMELS-CH first.
 
 ## 🔧 Key Technologies
 
 - **[uv](https://github.com/astral-sh/uv)**: Fast Python package manager with lock file support
-- **[marimo](https://marimo.io/)**: Reactive Python notebooks (>=0.9.0)
-- **[PyTorch](https://pytorch.org/)**: Deep learning framework (>=2.0.0)
-- **[serena](https://github.com/oraios/serena)**: Code intelligence MCP server for AI-assisted development
-- **[contextily](https://contextily.readthedocs.io/)**: Basemap imagery for matplotlib (>=1.4.0)
-- **[context7 MCP](https://github.com/upstash/context7)**: Library context via Model Context Protocol (HTTP)
-- **[Claude Code Usage Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor)**: Real-time token usage tracking
-- **Pandas, NumPy**: Data manipulation
-- **Matplotlib, Seaborn**: Visualization
+- **[marimo](https://marimo.io/)**: Reactive Python notebooks
+- **[PyTorch](https://pytorch.org/)**: Deep learning framework
+- **[pydrology](https://github.com/CooperBigFoot/pydrology)**: Conceptual hydrological models (HBV-Light, GR6J-CemaNeige) with Rust backend
+- **[camelsch](https://pypi.org/project/camelsch/)**: CAMELS-CH dataset loading
+- **[XGBoost](https://xgboost.readthedocs.io/)**: Gradient boosting baseline
+- **[SHAP](https://shap.readthedocs.io/)**: Model interpretation
+- **Pandas, NumPy, Matplotlib, Seaborn**: Data manipulation and visualization
 
 **Python Version**: Requires Python 3.12 or higher.
 

@@ -17,11 +17,18 @@ dependencies = [
     "xarray>=2023.1.0",
     "netCDF4>=1.6.0",
     "ipykernel>=7.1.0",
+    "pydrology @ git+https://github.com/CooperBigFoot/pydrology.git",
+    "camelsch>=0.1.0",
+    "xgboost>=2.0.0",
+    "shap>=0.42.0",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]

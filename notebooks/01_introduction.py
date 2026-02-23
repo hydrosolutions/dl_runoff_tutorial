@@ -238,15 +238,21 @@ def _(mo):
     - **Notebook 02**: Connecting DL to traditional methods (deeper dive)
     - **Notebook 03**: Data preparation with CAMELS-CH
 
-    ### Phase 2: Your First LSTM
-    - **Notebook 04**: Understanding LSTM architecture
-    - **Notebook 05**: Building and training an LSTM in PyTorch
-    - **Notebook 06**: Evaluation with hydrological metrics
+    ### Phase 2: Baselines
+    - **Notebook 04**: Conceptual model baseline (HBV-Light)
+    - **Notebook 05**: Machine learning baseline (XGBoost)
 
-    ### Phase 3: Going Further
-    - **Notebook 07**: Improving performance (hyperparameters, static attributes)
-    - **Notebook 08**: Alternative architectures (Transformers, hybrids)
-    - **Notebook 09**: Practical considerations for your own projects
+    ### Phase 3: Deep Learning Models
+    - **Notebook 06**: Your first LSTM from scratch in PyTorch
+    - **Notebook 07**: Evaluation deep dive with hydrological metrics
+    - **Notebook 08-09**: Advanced architectures (TFT, TiDE, TSMixer, Mamba)
+
+    ### Phase 4: Physics-Informed & Beyond
+    - **Notebook 10**: Physics-informed deep learning
+    - **Notebook 11**: Differentiable conceptual models
+    - **Notebook 12**: Non-stationarity and robustness
+    - **Notebook 13**: Grand model comparison
+    - **Notebook 14**: Practical guide and next steps
 
     ### What You'll Have at the End
 

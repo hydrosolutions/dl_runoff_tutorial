@@ -1587,10 +1587,11 @@ def _(mo):
     We now have a **clean, well-structured dataset** ready for modeling. In the next
     notebooks we will put it to use:
 
-    **Notebook 04: XGBoost Baseline** -- Before we touch neural networks, we will train
-    a gradient-boosted tree model. XGBoost is a powerful, widely-used machine learning
-    method that serves as a strong non-DL baseline. This gives us a performance floor:
-    any deep learning model worth its complexity should at least match XGBoost.
+    **Notebook 04: Conceptual Model Baseline** -- Before we touch data-driven
+    approaches, we will calibrate HBV-Light as the hydrological baseline. Then in
+    **Notebook 05: XGBoost Baseline** we will train a gradient-boosted tree model as
+    a strong machine learning baseline. Together these give us the performance floor:
+    any deep learning model worth its complexity should at least match them.
 
     The data pipeline we built here -- temporal splits, normalization statistics fit on
     training data, spatial splits for generalization testing -- will be reused in every

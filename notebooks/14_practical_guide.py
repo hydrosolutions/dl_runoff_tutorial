@@ -1,0 +1,609 @@
+import marimo
+
+__generated_with = "0.18.1"
+app = marimo.App(width="medium")
+
+
+@app.cell
+def _():
+    import marimo as mo
+    return (mo,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # Notebook 14: Practical Guide & Next Steps
+
+    Congratulations on completing the Deep Learning for Runoff Forecasting tutorial!
+    This final notebook distils everything into **practical guidance** you can take
+    back to your own projects. Think of it as a reference card for the decisions you
+    will face when applying these methods to new data.
+
+    ## What This Notebook Covers
+
+    1. A decision framework for choosing the right model
+    2. Computational considerations (CPU vs GPU, memory, training time)
+    3. A reproducibility checklist
+    4. How to adapt the code to your own data
+    5. Transfer learning strategies
+    6. The research frontier in DL for hydrology
+    7. Curated resources for further learning
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 1. Decision Framework: Choosing the Right Model
+
+    The single most important question in applied ML is not "which model is best?"
+    but **"which model is best *for my situation*?"** The answer depends on your
+    data, compute budget, interpretability requirements, and the stationarity of
+    your system.
+
+    ### The Flowchart
+
+    ```
+    ===============================================================
+                    MODEL SELECTION DECISION TREE
+    ===============================================================
+
+    Q1: How much data do you have?
+    ├── < 5 years or < 5 basins
+    │     └── Use XGBoost or a calibrated conceptual model
+    │         (DL needs more data to outperform traditional methods)
+    │
+    └── >= 5 years AND multiple basins
+          │
+          Q2: Do you have access to a GPU?
+          ├── No
+          │     └── XGBoost (fast, strong, no GPU needed)
+          │         or pre-trained LSTM via NeuralHydrology
+          │
+          └── Yes
+                │
+                Q3: Is physical consistency critical?
+                ├── Yes (e.g. water resources planning, impact assessment)
+                │     └── Physics-informed model (MC-LSTM or hybrid)
+                │         Consider: differentiable conceptual model
+                │
+                └── Not critical (e.g. operational forecasting)
+                      │
+                      Q4: Do you need multi-horizon forecasts?
+                      ├── Yes (e.g. 1-day, 3-day, 7-day ahead)
+                      │     └── Transformer / TFT
+                      │
+                      └── Single-step forecast
+                            └── LSTM (proven, reliable, well-understood)
+    ```
+
+    ### Summary Table
+
+    | Situation | Recommended Model | Fallback |
+    |-----------|------------------|----------|
+    | Limited data, few basins | XGBoost | Calibrated HBV/GR4J |
+    | Moderate data, no GPU | XGBoost | Transfer learning from regional LSTM |
+    | Abundant data, GPU available | LSTM | Transformer for multi-horizon |
+    | Physical consistency needed | Physics-informed LSTM | Differentiable conceptual model |
+    | Non-stationary conditions | Physics + ensemble | Domain adaptation / fine-tuning |
+    | Rapid prototyping | XGBoost | Simple LSTM as second step |
+    | Production deployment | LSTM ensemble | XGBoost ensemble |
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 2. Computational Considerations
+
+    ### Hardware Options
+
+    | Platform | Typical Setup | Best For | Approximate Cost |
+    |----------|--------------|----------|-----------------|
+    | **Laptop CPU** | 4-8 cores, 16 GB RAM | XGBoost, small LSTMs | Free (you own it) |
+    | **Desktop GPU** | NVIDIA RTX 3060-4090, 12-24 GB VRAM | LSTM, small Transformers | $400-$2000 one-time |
+    | **Apple Silicon** | M1/M2/M3 Pro/Max, 16-96 GB unified | LSTM (MPS backend) | $1500-$4000 one-time |
+    | **Cloud GPU** | A100, H100 (40-80 GB) | Transformers, regional models | $1-$4/hour |
+    | **HPC cluster** | Multi-node, job scheduler | Large-scale experiments | Institutional |
+
+    ### Training Time Estimates
+
+    These are rough estimates for a single basin with 20 years of daily data:
+
+    | Model | CPU Time | GPU Time | Memory |
+    |-------|----------|----------|--------|
+    | XGBoost | 5-30 seconds | N/A (CPU-based) | < 1 GB |
+    | LSTM (64 hidden) | 5-15 minutes | 30-90 seconds | 1-2 GB |
+    | LSTM (256 hidden) | 30-60 minutes | 3-10 minutes | 2-4 GB |
+    | Transformer/TFT | 1-4 hours | 10-30 minutes | 4-8 GB |
+    | Regional LSTM (500 basins) | Days | 2-8 hours | 8-32 GB |
+
+    ### Batch Size Effects
+
+    Batch size affects both training speed and model quality:
+
+    | Batch Size | Speed | Generalisation | Memory | Recommendation |
+    |-----------|-------|---------------|--------|----------------|
+    | 32 | Slow | Better (more noise) | Low | Small datasets |
+    | 128 | Moderate | Good balance | Moderate | Default choice |
+    | 512 | Fast | May overfit | High | Large datasets, GPU |
+    | 1024+ | Very fast | Risk of sharp minima | Very high | Only with lr scaling |
+
+    > **Rule of thumb**: Start with batch_size=128 and adjust based on GPU
+    > memory. If you increase batch size, increase the learning rate proportionally
+    > (linear scaling rule).
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 3. Reproducibility Checklist
+
+    Reproducibility is essential for scientific credibility. Use this checklist
+    for every experiment:
+
+    ### Seeds and Determinism
+
+    ```python
+    import numpy as np
+    import torch
+    import random
+
+    SEED = 42
+
+    # Set all seeds
+    np.random.seed(SEED)
+    torch.manual_seed(SEED)
+    random.seed(SEED)
+
+    # For CUDA reproducibility (may slow training slightly)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(SEED)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+    ```
+
+    ### Data Versioning
+
+    | Approach | Tool | When to Use |
+    |----------|------|-------------|
+    | **Git** (small files) | `git` | Code, configs, small CSVs |
+    | **DVC** (large files) | `dvc` | Large datasets, model checkpoints |
+    | **Zenodo DOI** | `zenodo.org` | Published datasets (like CAMELS-CH) |
+    | **MD5 checksums** | `hashlib` | Verifying data integrity |
+
+    ### Environment Pinning
+
+    This project uses `uv` for dependency management:
+
+    ```bash
+    # Record exact environment
+    uv lock
+
+    # Reproduce on another machine
+    uv sync
+    ```
+
+    Always commit both `pyproject.toml` (flexible constraints) and `uv.lock`
+    (exact versions).
+
+    ### Experiment Tracking
+
+    For anything beyond exploratory analysis, track your experiments:
+
+    | Tool | Complexity | Features | Free Tier |
+    |------|-----------|----------|-----------|
+    | **Spreadsheet** | Minimal | Manual, but simple | Yes |
+    | **MLflow** | Low | Params, metrics, artifacts | Open source |
+    | **Weights & Biases** | Medium | Rich UI, team features | Yes (limited) |
+    | **Hydra** | Medium | Config management | Open source |
+
+    ### The Minimum Reproducibility Standard
+
+    At a minimum, for any reported result you should be able to answer:
+
+    - [ ] What exact data was used? (version, splits, preprocessing)
+    - [ ] What exact code was run? (git commit hash)
+    - [ ] What hyperparameters were used? (learning rate, hidden size, etc.)
+    - [ ] What random seed was set?
+    - [ ] What hardware was used? (affects floating-point results)
+    - [ ] Can someone else run this and get the same numbers?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 4. Adapting to Your Own Data
+
+    The code in this tutorial is designed to work with **CAMELS-CH**, but the
+    architecture is general. Here is how to adapt it to other datasets.
+
+    ### CAMELS Family Datasets
+
+    The easiest path is to use another CAMELS dataset, since they share a similar
+    structure:
+
+    | Dataset | Region | Basins | Time Period | Reference |
+    |---------|--------|--------|-------------|-----------|
+    | **CAMELS** (US) | USA | 671 | 1980-2014 | Newman et al. (2015) |
+    | **CAMELS-CH** | Switzerland | 331 | 1981-2020 | Hoege et al. (2023) |
+    | **CAMELS-GB** | Great Britain | 671 | 1970-2015 | Coxon et al. (2020) |
+    | **CAMELS-CL** | Chile | 516 | 1913-2016 | Alvarez-Garreton et al. (2018) |
+    | **CAMELS-BR** | Brazil | 897 | 1980-2018 | Chagas et al. (2020) |
+    | **CAMELS-AUS** | Australia | 222 | 1975-2015 | Fowler et al. (2021) |
+    | **CAMELS-DE** | Germany | 1555 | varies | Ebeling et al. (2024) |
+    | **LamaH-CE** | Central Europe | 859 | 1981-2017 | Klingler et al. (2021) |
+
+    To switch datasets, modify `src/data_loader.py`:
+
+    1. Update the download URL and extraction logic
+    2. Map column names to the standard format (`precipitation`, `temperature_mean`, etc.)
+    3. Adjust the temporal split dates for the new time period
+
+    ### Custom Data Preparation
+
+    For non-CAMELS data, you need to create a DataFrame with:
+
+    ```python
+    # Required columns (minimum)
+    df.columns = [
+        "date",            # datetime index
+        "precipitation",   # mm/day
+        "temperature_mean", # degrees C
+        "discharge_spec",  # mm/day (specific discharge = Q / area)
+    ]
+
+    # Optional but recommended
+    "temperature_min", "temperature_max",  # for snow processes
+    "pet",                                  # potential ET
+    "humidity", "radiation",               # energy balance
+    ```
+
+    ### Key Preprocessing Steps
+
+    1. **Unit conversion**: Ensure discharge is in mm/day (specific discharge).
+       Convert from m3/s: `Q_mm = Q_m3s * 86400 / (area_km2 * 1e6) * 1000`
+
+    2. **Quality control**: Flag and remove periods with:
+       - Missing data (> 10% gaps)
+       - Sensor errors (negative discharge, physically impossible values)
+       - Rating curve changes (sudden jumps in stage-discharge relationship)
+
+    3. **Gap filling**: For short gaps (< 5 days), linear interpolation is
+       acceptable. For longer gaps, consider excluding the period.
+
+    4. **Normalisation**: Always fit the normaliser on **training data only**:
+
+    ```python
+    from src.data_loader import Normalizer
+
+    normalizer = Normalizer(method="zscore")
+    normalizer.fit(X_train)          # Fit on training data ONLY
+    X_train_norm = normalizer.transform(X_train)
+    X_test_norm = normalizer.transform(X_test)  # Apply same transform
+    ```
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 5. Transfer Learning for Hydrology
+
+    Transfer learning is one of the most powerful strategies when you have limited
+    data for your target catchments.
+
+    ### The Concept
+
+    ```
+    Step 1: Pre-train on LARGE dataset (e.g. CAMELS-US, 671 basins)
+            ┌──────────────────────────┐
+            │  LSTM learns general     │
+            │  hydrological patterns   │
+            │  (seasonality, memory,   │
+            │   response dynamics)     │
+            └──────────────────────────┘
+
+    Step 2: Fine-tune on YOUR data (e.g. 5 basins in your study area)
+            ┌──────────────────────────┐
+            │  LSTM adapts to local    │
+            │  conditions while        │
+            │  retaining general       │
+            │  hydrological knowledge  │
+            └──────────────────────────┘
+    ```
+
+    ### Implementation Strategy
+
+    ```python
+    import torch
+    from src.models import LSTMRunoffModel
+
+    # Step 1: Load a pre-trained model (trained on many basins)
+    model = LSTMRunoffModel(input_size=5, hidden_size=128,
+                             num_layers=2, output_size=1)
+    checkpoint = torch.load("models/saved/regional_lstm.pt",
+                            weights_only=True)
+    model.load_state_dict(checkpoint["model_state_dict"])
+
+    # Step 2: Freeze early layers (optional, preserves general features)
+    for param in model.lstm.parameters():
+        param.requires_grad = False  # Freeze LSTM weights
+
+    # Only fine-tune the output layer
+    model.fc.requires_grad_(True)
+
+    # Step 3: Fine-tune with a SMALL learning rate
+    optimizer = torch.optim.Adam(
+        filter(lambda p: p.requires_grad, model.parameters()),
+        lr=1e-4,  # Much smaller than initial training (typically 1e-3)
+    )
+
+    # Step 4: Train on your local data for a few epochs
+    # (10-50 epochs is usually sufficient for fine-tuning)
+    ```
+
+    ### When Transfer Learning Helps Most
+
+    | Scenario | Benefit | Notes |
+    |----------|---------|-------|
+    | Few basins (< 10) | High | Pre-trained model provides strong prior |
+    | Short records (< 5 years) | High | Reduces data requirements significantly |
+    | Similar climate to source | Highest | Best domain overlap |
+    | Very different climate | Moderate | Still helps with general dynamics |
+    | Ungauged basins | Essential | Only way to get DL predictions |
+
+    ### NeuralHydrology Library
+
+    For production transfer learning, consider the
+    [NeuralHydrology](https://github.com/neuralhydrology/neuralhydrology) library,
+    which provides:
+
+    - Pre-trained models on CAMELS-US
+    - Standardised training pipelines
+    - Multi-basin training with static attributes
+    - Probabilistic prediction heads
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 6. The Research Frontier
+
+    Deep learning for hydrology is a rapidly evolving field. Here are the most
+    exciting research directions as of 2025-2026:
+
+    ### 6.1 Foundation Models for Hydrology
+
+    Large pre-trained models that can be fine-tuned for any hydrological task:
+
+    - **Concept**: Train a massive model on all available hydrological data worldwide
+    - **Analogy**: GPT for text -> "HydroGPT" for streamflow
+    - **Status**: Early research (Google DeepMind's GenCast for weather, NVIDIA's
+      FourCastNet) suggests the approach works for Earth science
+    - **Challenge**: Hydrological data is sparser and more heterogeneous than weather data
+
+    ### 6.2 Satellite Imagery Integration
+
+    Moving beyond point measurements to spatial inputs:
+
+    - **Soil moisture** from SMAP, SMOS
+    - **Snow cover** from MODIS, Sentinel-2
+    - **Land surface temperature** from Landsat, ECOSTRESS
+    - **Precipitation** from GPM, IMERG
+
+    Convolutional architectures (U-Net, Vision Transformers) can process these
+    gridded inputs directly, learning spatial patterns that point-based models miss.
+
+    ### 6.3 Causal Inference
+
+    Moving beyond correlation to understand *why* things happen:
+
+    - **Causal discovery**: Learning causal graphs from hydrological data
+    - **Counterfactual reasoning**: "What would have happened without the dam?"
+    - **Intervention modelling**: Predicting the effect of land-use changes
+    - **Key challenge**: Separating confounders in observational data
+
+    ### 6.4 Uncertainty Quantification
+
+    Making predictions useful for decision-making requires knowing *how uncertain*
+    they are:
+
+    | Approach | Description | Computational Cost |
+    |----------|-------------|-------------------|
+    | **MC Dropout** | Random dropout at inference time | Low |
+    | **Deep Ensembles** | Train N independent models | N times training |
+    | **Bayesian NNs** | Full posterior over weights | High |
+    | **Quantile Regression** | Predict percentiles directly | Low |
+    | **Normalising Flows** | Learn full predictive distribution | Moderate |
+
+    ### 6.5 Differentiable Modelling at Scale
+
+    Combining the interpretability of process-based models with the flexibility of ML:
+
+    - **Differentiable routing**: Learn channel routing parameters via backpropagation
+    - **Hybrid ET models**: Neural networks for transpiration, physics for interception
+    - **Catchment-scale differentiable models**: HBV/GR4J in PyTorch, trained end-to-end
+    - **Key advantage**: Physically interpretable parameters + data-driven calibration
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 7. Resources for Further Learning
+
+    ### Key Papers (Essential Reading)
+
+    | Year | Paper | Why Read It |
+    |------|-------|-------------|
+    | 2018 | Kratzert et al., "Rainfall-runoff modelling using LSTM" | The paper that started it all |
+    | 2019 | Kratzert et al., "Toward improved predictions in ungauged basins" | Regional modelling breakthrough |
+    | 2021 | Nearing et al., "What role does hydrology play..." | The great debate paper |
+    | 2021 | Hoedt et al., "MC-LSTM: Mass-Conserving LSTM" | Physics-informed architecture |
+    | 2021 | Lim et al., "Temporal Fusion Transformers" | Interpretable multi-horizon forecasting |
+    | 2022 | Lees et al., "Benchmarking hydrological models" | Cross-dataset comparison |
+    | 2023 | Gu & Dao, "Mamba: Linear-Time Sequence Modeling" | State-space models (next frontier) |
+    | 2024 | Frame et al., "Hybrid approaches" | Best of both worlds |
+
+    ### Code Repositories
+
+    | Repository | Description | Link |
+    |-----------|-------------|------|
+    | **NeuralHydrology** | Production DL for hydrology | [github.com/neuralhydrology](https://github.com/neuralhydrology/neuralhydrology) |
+    | **Darts** | Time series forecasting library | [github.com/unit8co/darts](https://github.com/unit8co/darts) |
+    | **PyTorch Forecasting** | DL forecasting with TFT | [github.com/jdb78/pytorch-forecasting](https://github.com/jdb78/pytorch-forecasting) |
+    | **CAMELS datasets** | Standardised catchment data | Various Zenodo DOIs |
+    | **This tutorial** | What you just completed! | Your local copy |
+
+    ### Online Courses and Tutorials
+
+    | Resource | Level | Focus |
+    |----------|-------|-------|
+    | [fast.ai Practical Deep Learning](https://course.fast.ai/) | Beginner | General DL, excellent pedagogy |
+    | [PyTorch tutorials](https://pytorch.org/tutorials/) | Intermediate | Framework specifics |
+    | [Hydrology ML YouTube lectures](https://www.youtube.com/results?search_query=hydrology+machine+learning) | Various | Domain-specific talks |
+    | [Papers With Code - Hydrology](https://paperswithcode.com/) | Advanced | Latest benchmarks |
+
+    ### Communities
+
+    | Community | Where | Activity |
+    |-----------|-------|----------|
+    | **IAHS / HESS** | Journals + conferences | Academic publishing |
+    | **AGU Hydrology** | Fall meeting, GRL/WRR | Major conference |
+    | **r/hydrology** | Reddit | Informal discussion |
+    | **NeuralHydrology Slack** | Slack workspace | Active DL-for-hydrology community |
+    | **Pangeo** | pangeo.io | Open-source geoscience computing |
+    """)
+    return
+
+
+@app.cell
+def _():
+    import sys
+    from pathlib import Path
+
+    # -- project imports (minimal, for summary statistics) --
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    from src.data_loader import list_available_predictions
+
+    PROJECT_ROOT = Path(__file__).parent.parent
+    available = list_available_predictions(PROJECT_ROOT / "outputs" / "predictions")
+
+    print("=" * 60)
+    print("TUTORIAL COMPLETION STATUS")
+    print("=" * 60)
+    if available:
+        print(f"Models trained and saved: {len(available)}")
+        for m in available:
+            print(f"  - {m}")
+    else:
+        print("No saved model predictions found.")
+        print("(This is fine if you ran notebooks with synthetic data.)")
+    print("=" * 60)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
+    ## 8. Farewell
+
+    You have reached the end of the Deep Learning for Runoff Forecasting tutorial.
+    Let us recap what you have accomplished:
+
+    ### What You Built
+
+    - **Notebook 01-02**: Understood the motivation for DL in hydrology and built
+      intuition by connecting neural networks to regression and calibration
+    - **Notebook 03**: Prepared real hydrological data from CAMELS-CH
+    - **Notebook 04**: Calibrated HBV-Light as the hydrological baseline
+    - **Notebook 05**: Established a strong XGBoost baseline with interpretable
+      feature importance
+    - **Notebook 06**: Built and trained your first LSTM from scratch in PyTorch
+    - **Notebook 07**: Conducted rigorous hydrological evaluation with proper metrics
+    - **Notebooks 08-09** *(optional)*: Explored modern architectures (Transformers,
+      TSMixer, Mamba)
+    - **Notebook 10**: Added physics constraints to improve model reliability
+    - **Notebook 11** *(optional)*: Implemented a differentiable conceptual model
+    - **Notebook 12**: Investigated non-stationarity and model robustness
+    - **Notebook 13**: Compared all models head-to-head with statistical rigour
+    - **Notebook 14** *(this one)*: Assembled a practical toolkit for your own work
+
+    ### The Most Important Lesson
+
+    Deep learning is a powerful tool, but it is not magic. The best results come
+    from combining:
+
+    - **Domain knowledge**: Your understanding of hydrological processes
+    - **Data quality**: Careful preparation and validation
+    - **Appropriate methods**: The right model for your specific problem
+    - **Rigorous evaluation**: Hydrologically meaningful metrics, not just MSE
+    - **Honest reporting**: Including failures, limitations, and uncertainty
+
+    ### Your Next Steps
+
+    1. **Pick a project**: Choose a catchment or dataset you care about
+    2. **Start simple**: XGBoost baseline first, then add complexity
+    3. **Iterate**: Use the evaluation framework from NB07 and NB13 to compare
+    4. **Share**: Publish your code and data, contribute to the community
+    5. **Stay current**: Follow the papers and repositories listed above
+
+    ### A Final Thought
+
+    > "All models are wrong, but some are useful."
+    > -- George E. P. Box (1976)
+
+    This applies to deep learning models just as much as to conceptual
+    hydrological models. The goal is not to find the "true" model, but to find
+    the one that is most useful for your specific question. Sometimes that will be
+    an LSTM. Sometimes it will be HBV. Often it will be a thoughtful combination
+    of both.
+
+    **Thank you for completing this tutorial. Happy modelling!**
+
+    ---
+
+    ## References
+
+    - Box, G. E. P. (1976). "Science and statistics." *JASA*.
+    - Kratzert, F., et al. (2018). "Rainfall-runoff modelling using LSTM." *HESS*.
+    - Kratzert, F., et al. (2019). "Toward improved predictions in ungauged basins." *WRR*.
+    - Nearing, G., et al. (2021). "What role does hydrology play..." *WRR*.
+    - Hoedt, P.-J., et al. (2021). "MC-LSTM: Mass-Conserving LSTM." *ICML*.
+    - Lim, B., et al. (2021). "Temporal Fusion Transformers." *IJF*.
+    - Hoege, M., et al. (2023). "CAMELS-CH." Zenodo.
+    - Newman, A., et al. (2015). "CAMELS dataset." NCAR.
+    """)
+    return
+
+
+if __name__ == "__main__":
+    app.run()

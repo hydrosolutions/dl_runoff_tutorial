@@ -1,7 +1,7 @@
 # Implementation Plan
 
 > **Status**: Active
-> **Last Updated**: 2025-11-29
+> **Last Updated**: 2026-02-23
 > **Current Phase**: Tutorial Content Development
 
 This document tracks the implementation plan for the Deep Learning Runoff Tutorial project. Update this file as tasks are completed or new requirements emerge.
@@ -32,7 +32,7 @@ Hydrologists with:
 
 ---
 
-## Current Focus: Phase 1 - Foundations
+## Current Focus: Phase 2 - Baselines & First DL Model
 
 ### Notebook 01: Introduction & Motivation ✅
 - [x] Why deep learning for hydrology? (recent breakthroughs, Kratzert et al.)
@@ -58,72 +58,102 @@ Hydrologists with:
 - [x] Key DL concepts for hydrologists with analogies
 - [x] Interactive visualizations with synthetic data
 
-### Notebook 03: Data Preparation (CAMELS-CH)
-- [ ] Introduction to CAMELS datasets (history, variants)
-- [ ] Download/load CAMELS-CH data
-- [ ] Explore catchment attributes
-- [ ] Visualize forcing data and streamflow
-- [ ] Data quality checks
-- [ ] Train/validation/test split strategies for hydrology
-  - Why random splits are problematic (temporal autocorrelation)
-  - Temporal splits (past→future)
-  - Spatial splits (leave-catchment-out)
-- [ ] Normalization and preprocessing
+### Notebook 03: Data Preparation (CAMELS-CH) ✅
+- [x] Introduction to CAMELS datasets (history, variants)
+- [x] Download/load CAMELS-CH data (via `camelsch` package)
+- [x] Explore catchment attributes
+- [x] Visualize forcing data and streamflow
+- [x] Data quality checks
+- [x] Train/validation/test split strategies for hydrology
+- [x] Normalization and preprocessing
+
+### Notebook 04: Conceptual Model Baseline (HBV-Light) ✅
+- [x] Why conceptual models are the proper DL baseline (Kratzert et al. 2019)
+- [x] HBV-Light architecture overview (14 parameters, 4 routines)
+- [x] Data loading with synthetic fallback (same pattern as NB05)
+- [x] CAMELS-CH → pydrology `ForcingData` mapping
+- [x] Single-basin calibration with evolutionary algorithm
+- [x] Calibration diagnostics (parameter vs bounds visualization)
+- [x] Evaluation on train/val/test with standard metrics
+- [x] 2x2 hydrograph plots (val/test time series + scatter)
+- [x] Internal state visualization (snow, soil moisture, reservoirs)
+- [x] Multi-basin calibration (per-basin, no cross-basin learning)
+- [x] Per-basin performance comparison (NSE/KGE bar charts)
+- [x] Parameter variability heatmap across basins
+- [x] Brief GR6J-CemaNeige comparison (optional)
+- [x] Save predictions in standard parquet format for NB13
+- [x] Pedagogical arc: traditional calibration → differentiable calibration (NB11)
+
+### Notebook 05: Machine Learning Baseline (XGBoost)
+- [ ] Feature engineering for tabular hydrological models
+- [ ] Single-basin and multi-basin XGBoost training
+- [ ] Hyperparameter tuning (grid search)
+- [ ] SHAP-based model interpretation
+- [ ] Save predictions for grand comparison (NB13)
 
 ---
 
-## Phase 2: First DL Model (LSTM)
+## Phase 3: Deep Learning Models
 
-### Notebook 04: Understanding LSTMs for Sequences
-- [ ] Why sequences matter in hydrology (memory, lag effects)
-- [ ] RNN limitations (vanishing gradients)
-- [ ] LSTM architecture explained visually
-  - Gates as "valves" controlling information flow
-  - Cell state as "catchment storage"
-  - Analogy to conceptual model reservoirs
-- [ ] Sequence preparation: sliding windows
-
-### Notebook 05: Building Your First LSTM
+### Notebook 06: Your First LSTM from Scratch
 - [ ] PyTorch basics (tensors, datasets, dataloaders)
-- [ ] Simple LSTM architecture
-- [ ] Training loop explained step-by-step
-- [ ] Monitoring training (loss curves)
-- [ ] First predictions and evaluation
+- [ ] LSTM architecture explained with hydrological analogies
+- [ ] Training loop step-by-step
+- [ ] Single-basin and multi-basin training
+- [ ] Comparison with XGBoost baseline (NB05)
+- [ ] Save predictions for grand comparison (NB13)
 
-### Notebook 06: Evaluation & Interpretation
+### Notebook 07: Evaluation Deep Dive
 - [ ] Hydrological evaluation metrics (NSE, KGE, bias, flow duration curves)
 - [ ] Visualizing predictions vs observations
-- [ ] Analyzing model behavior:
-  - High/low flow performance
-  - Seasonal patterns
-  - Event-based analysis
-- [ ] What did the model learn? (basic interpretation)
+- [ ] High/low flow and seasonal analysis
+- [ ] What did the model learn?
+
+### Notebook 08: TFT & TiDE (Optional)
+- [ ] Temporal Fusion Transformer
+- [ ] TiDE (Time-series Dense Encoder)
+- [ ] Attention-based architectures for hydrology
+
+### Notebook 09: TSMixer & Mamba (Optional)
+- [ ] TSMixer (channel mixing)
+- [ ] Mamba (state space models)
+- [ ] Efficient sequence modeling alternatives
 
 ---
 
-## Phase 3: Beyond Basic LSTM
+## Phase 4: Physics-Informed & Beyond
 
-### Notebook 07: Improving Model Performance
-- [ ] Hyperparameter tuning basics
-- [ ] Adding static catchment attributes
-- [ ] Multi-task learning (multiple catchments)
-- [ ] Regularization techniques
+### Notebook 10: Physics-Informed Deep Learning
+- [ ] Mass conservation constraints
+- [ ] MC-LSTM and physics-guided architectures
+- [ ] Soft vs hard constraints
 
-### Notebook 08: Alternative Architectures (Overview)
-- [ ] Transformer models for hydrology
-- [ ] Temporal Fusion Transformers
-- [ ] Hybrid models (physics-informed)
-- [ ] When to use what
+### Notebook 11: Differentiable Conceptual Models (Optional)
+- [ ] HBV implemented in PyTorch
+- [ ] Gradient-based calibration vs evolutionary algorithms
+- [ ] Hybrid differentiable models
+- [ ] Pedagogical link back to NB04 (traditional HBV calibration)
 
-### Notebook 09: Practical Considerations
-- [ ] Computational requirements
+### Notebook 12: Non-Stationarity
+- [ ] Climate change and non-stationarity challenges
+- [ ] Model robustness evaluation
+- [ ] Transfer learning approaches
+
+### Notebook 13: Grand Model Comparison
+- [ ] Load predictions from all notebooks (NB04-NB12)
+- [ ] Unified performance comparison
+- [ ] Statistical significance testing
+- [ ] Recommendations by use case
+
+### Notebook 14: Practical Guide & Next Steps
+- [ ] Checklist for applying DL to your own data
+- [ ] Computational considerations
 - [ ] Reproducibility best practices
-- [ ] Deployment considerations
-- [ ] Where to go from here (resources, papers, code)
+- [ ] Resources and further reading
 
 ---
 
-## Phase 4: Polish & Distribution
+## Phase 5: Polish & Distribution
 
 ### Documentation
 - [ ] Complete README with clear instructions
@@ -145,7 +175,17 @@ Hydrologists with:
 
 ## Completed Tasks
 
-*Move completed tasks here with completion date*
+### 2025-11-29
+- NB01 (Introduction & Motivation) — complete
+- NB02 (From Regression to Neural Networks) — complete
+
+### 2026-02-23
+- NB03 (Data Preparation) — complete
+- NB04 (Conceptual Model Baseline) — created with HBV-Light + GR6J-CemaNeige
+- Notebooks renumbered: old NB04-NB13 → NB05-NB14
+- NB05 (XGBoost) reframed as ML baseline (was "the" baseline)
+- Cross-references updated across all 14 notebooks
+- `pydrology` dependency added to `pyproject.toml`
 
 ---
 
@@ -158,18 +198,28 @@ Hydrologists with:
 - **JupyterHub compatibility deferred**: Focus on content first
 - **Primary format**: marimo notebooks (better for version control)
 
+### 2026-02-23
+- **camelsch package adopted**: Replaced ~320 lines of custom CSV-parsing code in `src/data_loader.py` with thin wrappers around the [`camelsch`](https://github.com/hydrosolutions/camelsch) package (v0.1.0). The package handles download, attribute loading, and time series loading. NB03 now uses `camelsch` directly for exploration (`list_basins`, `list_variables`). The `src/data_loader` wrappers remain for backward compatibility with NB04+.
+- **pydrology adopted for NB04**: Using [`pydrology`](https://github.com/CooperBigFoot/pydrology) (Rust-backed, installed from git) for HBV-Light and GR6J-CemaNeige calibration. Lumped models are standard for CAMELS benchmarks (Kratzert et al. 2019). NB04 includes `HAS_PYDROLOGY` flag with synthetic fallback for environments where Rust toolchain is unavailable.
+- **Conceptual model as primary baseline**: HBV-Light (14 params) chosen over GR4J because it creates a pedagogical arc to NB11 (differentiable HBV in PyTorch). GR6J-CemaNeige included as brief optional comparison.
+- **Tutorial restructured to 14 notebooks**: Inserted NB04 (Conceptual Model Baseline) before XGBoost. Reframed XGBoost as "ML baseline" rather than "the scientific baseline." The fundamental question is now "Can DL outperform traditional hydrological models?" not just "Can DL beat tabular ML?"
+
 ### Key Analogies to Use
 - Loss function ↔ Objective function in calibration
 - Neural network layers ↔ Sequential model components
 - LSTM cell state ↔ Catchment storage
 - Backpropagation ↔ Automatic sensitivity-based calibration
 - Overfitting ↔ Over-calibration to specific events
+- HBV parameters ↔ Neural network weights (NB04 → NB11 arc)
 
 ### Resources to Reference
 - Kratzert et al. (2018) - "Rainfall-runoff modelling using LSTM"
+- Kratzert et al. (2019) - "Towards learning universal, regional, and local hydrological behaviors"
 - Nearing et al. (2021) - "What role does hydrology play in ML?"
+- Bergstrom (1995) - "The HBV model"
 - CAMELS-CH documentation
 - NeuralHydrology library (for advanced users)
+- pydrology library (for conceptual model calibration)
 
 ---
 
