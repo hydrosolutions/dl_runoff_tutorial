@@ -7,6 +7,7 @@ app = marimo.App(width="medium")
 @app.cell
 def _():
     import marimo as mo
+
     return (mo,)
 
 
@@ -142,7 +143,6 @@ def _():
         ForcingData,
         HAS_PYDROLOGY,
         ObservedData,
-        Path,
         RANDOM_SEED,
         Resolution,
         calibrate,
@@ -153,8 +153,6 @@ def _():
         pd,
         plt,
         project_root,
-        sns,
-        sys,
     )
 
 
@@ -207,7 +205,7 @@ def _(mo):
 
 
 @app.cell
-def _(RANDOM_SEED, Path, data_loader, np, pd, project_root):
+def _(RANDOM_SEED, data_loader, np, pd, project_root):
     # =========================================================================
     # Data loading with synthetic fallback
     # =========================================================================
@@ -313,9 +311,9 @@ def _(RANDOM_SEED, Path, data_loader, np, pd, project_root):
         print("Generating synthetic data for demonstration...")
         USE_SYNTHETIC = True
 
-        for i, bid in enumerate(BASIN_IDS):
-            basin_timeseries[bid] = generate_synthetic_basin(
-                bid, n_years=15, seed=RANDOM_SEED + i
+        for _i, _bid in enumerate(BASIN_IDS):
+            basin_timeseries[_bid] = generate_synthetic_basin(
+                _bid, n_years=15, seed=RANDOM_SEED + _i
             )
         print(f"Generated synthetic data for {len(basin_timeseries)} basins.")
 
@@ -325,18 +323,11 @@ def _(RANDOM_SEED, Path, data_loader, np, pd, project_root):
     print(f"\nExample basin '{example_bid}': {len(example_df)} days, "
           f"columns: {list(example_df.columns)}")
     print(f"Date range: {example_df.index.min()} to {example_df.index.max()}")
-    return (
-        BASIN_IDS,
-        USE_SYNTHETIC,
-        basin_timeseries,
-        example_bid,
-        example_df,
-        generate_synthetic_basin,
-    )
+    return USE_SYNTHETIC, basin_timeseries, example_bid
 
 
 @app.cell(hide_code=True)
-def _(mo, USE_SYNTHETIC):
+def _(USE_SYNTHETIC, mo):
     _data_note = (
         "**Note:** Using **synthetic data** for demonstration. Results are illustrative "
         "only. Run Notebook 03 first to use real CAMELS-CH data."
@@ -375,7 +366,7 @@ def _(mo):
 
 
 @app.cell
-def _(HAS_PYDROLOGY, ForcingData, ObservedData, Resolution, np, pd):
+def _(ForcingData, HAS_PYDROLOGY, ObservedData, Resolution, pd):
     # =========================================================================
     # Helper functions to convert CAMELS-CH DataFrames to pydrology objects
     # =========================================================================
@@ -420,11 +411,7 @@ def _(HAS_PYDROLOGY, ForcingData, ObservedData, Resolution, np, pd):
 
     print(f"Warm-up period: {WARMUP_DAYS} days")
     print("Helper functions defined: df_to_forcing(), df_to_observed()")
-    return (
-        WARMUP_DAYS,
-        df_to_forcing,
-        df_to_observed,
-    )
+    return WARMUP_DAYS, df_to_forcing, df_to_observed
 
 
 @app.cell(hide_code=True)
@@ -437,6 +424,10 @@ def _(mo):
     Let's calibrate HBV-Light on our first basin. The calibration uses an
     **evolutionary algorithm** (genetic algorithm) to search the 14-dimensional
     parameter space and maximize NSE.
+
+    **Important**: We calibrate only on the **training period** (up to 2005-12-31),
+    so that validation and test metrics are truly out-of-sample. This is the standard
+    **split-sample test** approach in hydrology (Klemes, 1986).
 
     This is the traditional approach: **one basin, one calibration**. Unlike an LSTM
     which can learn from many basins simultaneously, HBV must be calibrated separately
@@ -456,8 +447,6 @@ def _(
     df_to_observed,
     example_bid,
     get_model,
-    np,
-    pd,
 ):
     # =========================================================================
     # Single-basin HBV-Light calibration
@@ -467,23 +456,29 @@ def _(
     _df = basin_timeseries[_bid]
 
     if HAS_PYDROLOGY:
+        # IMPORTANT: Calibrate ONLY on training data (up to 2005-12-31).
+        # This ensures validation and test metrics are truly out-of-sample.
+        _train_end = "2005-12-31"
+        _df_train = _df.loc[:_train_end]
+
         print(f"Calibrating HBV-Light on basin {_bid}...")
-        print(f"  Data length: {len(_df)} days")
+        print(f"  Full data: {len(_df)} days ({_df.index.min().date()} to {_df.index.max().date()})")
+        print(f"  Training data: {len(_df_train)} days (up to {_train_end})")
         print(f"  Warm-up: {WARMUP_DAYS} days (discarded during calibration)")
 
-        _forcing = df_to_forcing(_df)
-        _observed = df_to_observed(_df, warmup=WARMUP_DAYS)
+        _forcing_train = df_to_forcing(_df_train)
+        _observed_train = df_to_observed(_df_train, warmup=WARMUP_DAYS)
 
         # Calibrate using NSE as the objective
         calibration_result = calibrate(
             model="hbv_light",
-            forcing=_forcing,
-            observed=_observed,
+            forcing=_forcing_train,
+            observed=_observed_train,
             objectives=["nse"],
             use_default_bounds=True,
             warmup=WARMUP_DAYS,
-            population_size=50,
-            generations=100,
+            population_size=100,
+            generations=200,
             seed=RANDOM_SEED,
             progress=True,
         )
@@ -493,7 +488,7 @@ def _(
         calibration_score = calibration_result.score
 
         print(f"\nCalibration complete!")
-        print(f"  Calibration NSE: {calibration_score['nse']:.4f}")
+        print(f"  Training-period NSE: {calibration_score['nse']:.4f} (calibration objective)")
         print(f"\nCalibrated parameters:")
 
         # Get the HBV model module for parameter info
@@ -504,9 +499,9 @@ def _(
         param_bounds = hbv_model.DEFAULT_BOUNDS
         param_values = [getattr(calibrated_params, name) for name in param_names]
 
-        for name, val, (lo, hi) in zip(param_names, param_values, param_bounds.values()):
-            pct = (val - lo) / (hi - lo) * 100 if hi > lo else 50
-            print(f"  {name:<8} = {val:>8.3f}  (range: [{lo:.2f}, {hi:.2f}], at {pct:.0f}%)")
+        for _name, _val, (_lo, _hi) in zip(param_names, param_values, param_bounds.values()):
+            _pct = (_val - _lo) / (_hi - _lo) * 100 if _hi > _lo else 50
+            print(f"  {_name:<8} = {_val:>8.3f}  (range: [{_lo:.2f}, {_hi:.2f}], at {_pct:.0f}%)")
 
     else:
         # Synthetic fallback: simulate what calibration results would look like
@@ -531,13 +526,11 @@ def _(
         }
 
         print(f"  Synthetic calibration NSE: {calibration_score['nse']:.4f}")
-        for name, val, (lo, hi) in zip(param_names, param_values, param_bounds.values()):
-            pct = (val - lo) / (hi - lo) * 100 if hi > lo else 50
-            print(f"  {name:<8} = {val:>8.3f}  (range: [{lo:.2f}, {hi:.2f}], at {pct:.0f}%)")
-
+        for _name, _val, (_lo, _hi) in zip(param_names, param_values, param_bounds.values()):
+            _pct = (_val - _lo) / (_hi - _lo) * 100 if _hi > _lo else 50
+            print(f"  {_name:<8} = {_val:>8.3f}  (range: [{_lo:.2f}, {_hi:.2f}], at {_pct:.0f}%)")
     return (
         calibrated_params,
-        calibration_score,
         hbv_model,
         param_bounds,
         param_names,
@@ -569,9 +562,9 @@ def _(example_bid, np, param_bounds, param_names, param_values, plt):
 
     # Compute normalized position (0-1) within bounds
     _norm_values = []
-    for val, name in zip(param_values, param_names):
-        lo, hi = param_bounds[name] if isinstance(param_bounds, dict) else param_bounds[name]
-        _norm_values.append((val - lo) / (hi - lo) if hi > lo else 0.5)
+    for _val, _name in zip(param_values, param_names):
+        _lo, _hi = param_bounds[_name] if isinstance(param_bounds, dict) else param_bounds[_name]
+        _norm_values.append((_val - _lo) / (_hi - _lo) if _hi > _lo else 0.5)
 
     # Color by routine
     _routine_colors = {
@@ -596,7 +589,7 @@ def _(example_bid, np, param_bounds, param_names, param_values, plt):
 
     _ax.set_yticks(_y_pos)
     _ax.set_yticklabels(
-        [f"{name} = {val:.3f}" for name, val in zip(param_names, param_values)],
+        [f"{_n} = {_v:.3f}" for _n, _v in zip(param_names, param_values)],
         fontsize=9,
     )
     _ax.invert_yaxis()
@@ -628,11 +621,17 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 6. Simulation and Evaluation
+    ## 6. Simulation and Evaluation (Split-Sample Test)
 
-    Now we run the calibrated model on the full time series and evaluate
-    performance on **train, validation, and test** splits using the same temporal
-    split as all other notebooks.
+    The model was calibrated on **training data only** (up to 2005-12-31). Now we run
+    the calibrated parameters on the **full time series** and evaluate performance on
+    train, validation, and test splits.
+
+    - **Train** (up to 2005): The calibration period -- should be the best performance
+    - **Validation** (2006-2010): Truly out-of-sample -- parameters were NOT optimized on this data
+    - **Test** (2011+): Also truly out-of-sample -- the definitive performance measure
+
+    This **split-sample test** is the standard approach in hydrology (Klemes, 1986).
     """)
     return
 
@@ -715,11 +714,12 @@ def _(
     )
 
     print(f"\n  Evaluation Metrics (Basin {_bid}):")
-    print(f"  {'Metric':<20} {'Train':>10} {'Validation':>12} {'Test':>10}")
-    print(f"  {'-'*54}")
+    print(f"  {'Metric':<12} {'Train (calib)':>14} {'Val (OOS)':>12} {'Test (OOS)':>12}")
+    print(f"  {'-'*52}")
     for _metric_name in ["nse", "kge", "rmse", "pbias"]:
-        print(f"  {_metric_name:<20} {metrics_train_hbv[_metric_name]:>10.3f} "
-              f"{metrics_val_hbv[_metric_name]:>12.3f} {metrics_test_hbv[_metric_name]:>10.3f}")
+        print(f"  {_metric_name:<12} {metrics_train_hbv[_metric_name]:>14.3f} "
+              f"{metrics_val_hbv[_metric_name]:>12.3f} {metrics_test_hbv[_metric_name]:>12.3f}")
+    print(f"\n  OOS = Out-of-Sample (not used during calibration)")
 
     # Store for later use
     y_obs_val = _val_df["discharge_spec"].values
@@ -729,14 +729,10 @@ def _(
     dates_val = _val_df.index
     dates_test = _test_df.index
 
-    # Full result for state plots
-    full_result_df = _result_df
     return (
         dates_test,
         dates_val,
-        full_result_df,
         metrics_test_hbv,
-        metrics_train_hbv,
         metrics_val_hbv,
         y_obs_test,
         y_obs_val,
@@ -840,6 +836,138 @@ def _(mo):
     mo.md(r"""
     ---
 
+    ## 7b. Forecast Skill by Lead Time (1-10 Days)
+
+    An important question in operational hydrology: **how does forecast skill degrade
+    with lead time?**
+
+    A conceptual model like HBV runs in **simulation mode** -- it uses only forcing
+    inputs (precipitation, temperature, PET), never observed discharge as feedback.
+    This means the simulation at day $t+k$ is equally a "forecast" regardless of $k$,
+    *given perfect forcing*.
+
+    To evaluate forecast skill meaningfully, we compare against a **persistence
+    baseline** -- the naive forecast that tomorrow's discharge equals today's:
+
+    $$Q_{forecast}(t+k) = Q_{observed}(t)$$
+
+    Persistence is a surprisingly strong baseline for short lead times (1-2 days)
+    because streamflow is highly autocorrelated. But it degrades quickly at longer
+    horizons, while a process-based model maintains skill as long as forcing is accurate.
+    """)
+    return
+
+
+@app.cell
+def _(
+    example_bid,
+    metrics,
+    np,
+    plt,
+    y_obs_test,
+    y_sim_test,
+):
+    # =========================================================================
+    # Forecast skill by lead time: HBV-Light vs persistence baseline
+    # =========================================================================
+
+    _max_lead = 10  # days
+
+    # Use test-period data for forecast skill evaluation
+    _obs = y_obs_test
+    _sim = y_sim_test
+
+    _lead_times = list(range(1, _max_lead + 1))
+    _nse_model = []
+    _nse_persist = []
+    _rmse_model = []
+    _rmse_persist = []
+    _corr_model = []
+    _corr_persist = []
+
+    for _k in _lead_times:
+        # Target: observed discharge at time t+k
+        _target = _obs[_k:]
+
+        # Model "forecast": simulated discharge at t+k (uses perfect forcing)
+        _model_fc = _sim[_k:]
+
+        # Persistence "forecast": observed discharge at time t
+        _persist_fc = _obs[:-_k]
+
+        # Compute metrics
+        _nse_model.append(metrics.nse(_target, _model_fc))
+        _nse_persist.append(metrics.nse(_target, _persist_fc))
+        _rmse_model.append(metrics.rmse(_target, _model_fc))
+        _rmse_persist.append(metrics.rmse(_target, _persist_fc))
+
+        # Correlation
+        _corr_model.append(np.corrcoef(_target, _model_fc)[0, 1])
+        _corr_persist.append(np.corrcoef(_target, _persist_fc)[0, 1])
+
+    # --- Plot ---
+    _fig, _axes = plt.subplots(1, 3, figsize=(16, 5))
+
+    # NSE vs lead time
+    _axes[0].plot(_lead_times, _nse_model, "o-", color="#E53935",
+                  linewidth=2, markersize=6, label="HBV-Light")
+    _axes[0].plot(_lead_times, _nse_persist, "s--", color="#757575",
+                  linewidth=2, markersize=6, label="Persistence")
+    _axes[0].set_xlabel("Lead Time (days)")
+    _axes[0].set_ylabel("NSE")
+    _axes[0].set_title("Nash-Sutcliffe Efficiency vs Lead Time")
+    _axes[0].legend()
+    _axes[0].grid(True, alpha=0.3)
+    _axes[0].set_xticks(_lead_times)
+    _axes[0].axhline(y=0, color="gray", linestyle=":", alpha=0.5)
+
+    # RMSE vs lead time
+    _axes[1].plot(_lead_times, _rmse_model, "o-", color="#E53935",
+                  linewidth=2, markersize=6, label="HBV-Light")
+    _axes[1].plot(_lead_times, _rmse_persist, "s--", color="#757575",
+                  linewidth=2, markersize=6, label="Persistence")
+    _axes[1].set_xlabel("Lead Time (days)")
+    _axes[1].set_ylabel("RMSE (mm/day)")
+    _axes[1].set_title("RMSE vs Lead Time")
+    _axes[1].legend()
+    _axes[1].grid(True, alpha=0.3)
+    _axes[1].set_xticks(_lead_times)
+
+    # Correlation vs lead time
+    _axes[2].plot(_lead_times, _corr_model, "o-", color="#E53935",
+                  linewidth=2, markersize=6, label="HBV-Light")
+    _axes[2].plot(_lead_times, _corr_persist, "s--", color="#757575",
+                  linewidth=2, markersize=6, label="Persistence")
+    _axes[2].set_xlabel("Lead Time (days)")
+    _axes[2].set_ylabel("Correlation (r)")
+    _axes[2].set_title("Correlation vs Lead Time")
+    _axes[2].legend()
+    _axes[2].grid(True, alpha=0.3)
+    _axes[2].set_xticks(_lead_times)
+
+    plt.suptitle(f"Forecast Skill by Lead Time (Test Period, Basin {example_bid})", fontsize=13)
+    plt.tight_layout()
+    plt.show()
+
+    # Print summary table
+    print(f"\n  Forecast Skill Summary (Test Period, Basin {example_bid}):")
+    print(f"  {'Lead (d)':<10} {'NSE (HBV)':>10} {'NSE (Pers)':>12} {'RMSE (HBV)':>12} {'RMSE (Pers)':>12}")
+    print(f"  {'-'*58}")
+    for _i, _k in enumerate(_lead_times):
+        print(f"  {_k:<10} {_nse_model[_i]:>10.3f} {_nse_persist[_i]:>12.3f} "
+              f"{_rmse_model[_i]:>12.3f} {_rmse_persist[_i]:>12.3f}")
+
+    print(f"\n  Key insight: HBV-Light maintains ~constant skill across lead times")
+    print(f"  (it uses forcing, not lagged discharge). Persistence degrades rapidly")
+    print(f"  because streamflow autocorrelation weakens at longer lags.")
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ---
+
     ## 8. Internal States -- Unique to Conceptual Models
 
     This is something **no ML model can give you**: physically meaningful internal state
@@ -880,28 +1008,24 @@ def _(
     _df = basin_timeseries[_bid]
 
     if HAS_PYDROLOGY and hbv_model is not None:
-        # Run step-by-step to extract states
+        # Run the model to get fluxes (includes all internal states)
         _forcing = df_to_forcing(_df)
         _output = hbv_model.run(calibrated_params, _forcing)
 
-        # Get the output DataFrame which includes states
-        _out_df = _output.to_dataframe()
-
-        # Extract state variables (available columns depend on pydrology version)
         _dates = _df.index[WARMUP_DAYS:]
         _precip = _df["precipitation"].values[WARMUP_DAYS:]
         _discharge = _df["discharge_spec"].values[WARMUP_DAYS:]
         _sim_q = _output.streamflow[WARMUP_DAYS:]
 
-        # Try to get internal states from the output
-        _has_states = False
-        _state_names = ["SP", "SM", "SUZ", "SLZ"]
-        _available_states = {}
-        for sname in _state_names:
-            col = sname.lower()
-            if col in _out_df.columns:
-                _available_states[sname] = _out_df[col].values[WARMUP_DAYS:]
-                _has_states = True
+        # pydrology exposes internal states via output.fluxes:
+        #   snow_pack, soil_moisture, upper_zone, lower_zone
+        _available_states = {
+            "SP": _output.fluxes.snow_pack[WARMUP_DAYS:],
+            "SM": _output.fluxes.soil_moisture[WARMUP_DAYS:],
+            "SUZ": _output.fluxes.upper_zone[WARMUP_DAYS:],
+            "SLZ": _output.fluxes.lower_zone[WARMUP_DAYS:],
+        }
+        _has_states = True
 
     else:
         # Synthetic state demonstration
@@ -1029,10 +1153,8 @@ def _(
     df_to_forcing,
     df_to_observed,
     get_model,
-    hbv_model,
     metrics,
     np,
-    pd,
 ):
     # =========================================================================
     # Multi-basin HBV-Light calibration
@@ -1040,34 +1162,39 @@ def _(
 
     multi_basin_results = {}  # basin_id -> {params, score, sim_q, obs_q, dates}
 
-    for i, (bid, ts_df) in enumerate(basin_timeseries.items()):
-        print(f"Basin {bid} ({i+1}/{len(basin_timeseries)})... ", end="")
+    _train_end = "2005-12-31"
+
+    for _i, (_bid, ts_df) in enumerate(basin_timeseries.items()):
+        print(f"Basin {_bid} ({_i+1}/{len(basin_timeseries)})... ", end="")
 
         if HAS_PYDROLOGY:
-            _forcing = df_to_forcing(ts_df)
-            _observed = df_to_observed(ts_df, warmup=WARMUP_DAYS)
+            # Calibrate ONLY on training data (up to 2005-12-31)
+            _df_train = ts_df.loc[:_train_end]
+            _forcing_train = df_to_forcing(_df_train)
+            _observed_train = df_to_observed(_df_train, warmup=WARMUP_DAYS)
 
             _result = calibrate(
                 model="hbv_light",
-                forcing=_forcing,
-                observed=_observed,
+                forcing=_forcing_train,
+                observed=_observed_train,
                 objectives=["nse"],
                 use_default_bounds=True,
                 warmup=WARMUP_DAYS,
-                population_size=50,
-                generations=100,
-                seed=RANDOM_SEED + i,
+                population_size=100,
+                generations=200,
+                seed=RANDOM_SEED + _i,
                 progress=False,
             )
 
-            # Run simulation
+            # Run simulation on FULL time series for evaluation
             _hbv = get_model("hbv_light")
-            _output = _hbv.run(_result.parameters, _forcing)
+            _forcing_full = df_to_forcing(ts_df)
+            _output = _hbv.run(_result.parameters, _forcing_full)
             _sim_q = _output.streamflow[WARMUP_DAYS:]
 
             _param_vals = [getattr(_result.parameters, n) for n in _hbv.PARAM_NAMES]
 
-            multi_basin_results[bid] = {
+            multi_basin_results[_bid] = {
                 "params": _result.parameters,
                 "param_values": _param_vals,
                 "score": _result.score,
@@ -1079,7 +1206,7 @@ def _(
 
         else:
             # Synthetic fallback
-            rng_multi = np.random.RandomState(RANDOM_SEED + i)
+            rng_multi = np.random.RandomState(RANDOM_SEED + _i)
             _obs_q = ts_df["discharge_spec"].values[WARMUP_DAYS:]
             _sim_q = _obs_q * (1 + rng_multi.normal(0, 0.15, len(_obs_q)))
             _sim_q = np.maximum(_sim_q, 0)
@@ -1091,7 +1218,7 @@ def _(
                             0.25, 0.12, 0.03, 1.8, 35.0, 2.5]
             _param_vals = [v * (1 + rng_multi.normal(0, 0.15)) for v in _base_params]
 
-            multi_basin_results[bid] = {
+            multi_basin_results[_bid] = {
                 "params": None,
                 "param_values": _param_vals,
                 "score": {"nse": _nse},
@@ -1126,21 +1253,21 @@ def _(data_loader, metrics, multi_basin_results, np, pd, plt):
 
     _basin_metrics_hbv = {}
 
-    for bid, res in multi_basin_results.items():
+    for _bid, _res in multi_basin_results.items():
         # Create a DataFrame for temporal splitting
         _eval_df = pd.DataFrame(
-            {"discharge_spec": res["obs_q"], "simulated": res["sim_q"]},
-            index=res["dates"],
+            {"discharge_spec": _res["obs_q"], "simulated": _res["sim_q"]},
+            index=_res["dates"],
         )
         _splits = data_loader.temporal_split(_eval_df)
         _test = _splits["test"]
 
         if len(_test) > 0:
-            _basin_metrics_hbv[bid] = metrics.compute_all_metrics(
+            _basin_metrics_hbv[_bid] = metrics.compute_all_metrics(
                 _test["discharge_spec"].values, _test["simulated"].values
             )
         else:
-            _basin_metrics_hbv[bid] = {"nse": np.nan, "kge": np.nan, "rmse": np.nan, "pbias": np.nan}
+            _basin_metrics_hbv[_bid] = {"nse": np.nan, "kge": np.nan, "rmse": np.nan, "pbias": np.nan}
 
     # Display table
     _unique_basins = list(_basin_metrics_hbv.keys())
@@ -1186,7 +1313,7 @@ def _(data_loader, metrics, multi_basin_results, np, pd, plt):
     plt.suptitle("HBV-Light: Per-Basin Performance on Test Period", fontsize=13)
     plt.tight_layout()
     plt.show()
-    return (_basin_metrics_hbv,)
+    return
 
 
 @app.cell(hide_code=True)
@@ -1209,7 +1336,7 @@ def _(mo):
 
 
 @app.cell
-def _(multi_basin_results, np, param_names, plt, sns):
+def _(multi_basin_results, np, param_names, plt):
     # =========================================================================
     # Parameter variability heatmap across basins
     # =========================================================================
@@ -1284,17 +1411,20 @@ def _(
     WARMUP_DAYS,
     basin_timeseries,
     calibrate,
+    calibrated_params,
     data_loader,
     df_to_forcing,
     df_to_observed,
     example_bid,
     get_model,
+    hbv_model,
     metrics,
     np,
     pd,
+    plt,
 ):
     # =========================================================================
-    # Optional: GR6J-CemaNeige calibration on one basin
+    # Optional: GR6J-CemaNeige calibration + comparison with HBV-Light
     # =========================================================================
 
     _bid = example_bid
@@ -1306,11 +1436,15 @@ def _(
 
             print(f"Calibrating GR6J-CemaNeige on basin {_bid}...")
 
-            _forcing = df_to_forcing(_df)
-            _observed = df_to_observed(_df, warmup=WARMUP_DAYS)
+            # Calibrate on training data only (same approach as HBV-Light)
+            _train_end = "2005-12-31"
+            _df_train = _df.loc[:_train_end]
 
-            # GR6J-CemaNeige needs a Catchment object for snow
-            # Estimate mean annual solid precip from temperature and precip
+            _forcing_train = df_to_forcing(_df_train)
+            _observed_train = df_to_observed(_df_train, warmup=WARMUP_DAYS)
+
+            # GR6J-CemaNeige needs a Catchment object for snow modelling.
+            # Estimate mean annual solid precip from temperature and precip.
             _temp = _df["temperature_mean"].values
             _precip = _df["precipitation"].values
             _solid_mask = _temp < 1.0  # assume precip below 1C is snow
@@ -1320,50 +1454,150 @@ def _(
 
             _gr6j_result = calibrate(
                 model="gr6j_cemaneige",
-                forcing=_forcing,
-                observed=_observed,
+                forcing=_forcing_train,
+                observed=_observed_train,
                 objectives=["nse"],
                 use_default_bounds=True,
                 warmup=WARMUP_DAYS,
                 catchment=_catchment,
-                population_size=50,
-                generations=100,
+                population_size=100,
+                generations=200,
                 seed=RANDOM_SEED,
                 progress=True,
             )
 
-            # Run simulation
+            # Run simulation on FULL time series for evaluation
             _gr6j_model = get_model("gr6j_cemaneige")
-            _gr6j_output = _gr6j_model.run(_gr6j_result.parameters, _forcing, _catchment)
+            _forcing_full = df_to_forcing(_df)
+            _gr6j_output = _gr6j_model.run(
+                _gr6j_result.parameters, _forcing_full, catchment=_catchment
+            )
             _gr6j_sim = _gr6j_output.streamflow[WARMUP_DAYS:]
 
+            # Also run HBV-Light on the same basin for side-by-side comparison
+            _hbv_output = hbv_model.run(calibrated_params, _forcing_full)
+            _hbv_sim = _hbv_output.streamflow[WARMUP_DAYS:]
+
             _obs_q = _df["discharge_spec"].values[WARMUP_DAYS:]
+            _dates = _df.index[WARMUP_DAYS:]
+
+            # Temporal split
             _eval_df = pd.DataFrame(
-                {"discharge_spec": _obs_q, "simulated": _gr6j_sim},
-                index=_df.index[WARMUP_DAYS:],
+                {
+                    "discharge_spec": _obs_q,
+                    "gr6j": _gr6j_sim,
+                    "hbv": _hbv_sim,
+                },
+                index=_dates,
             )
             _splits = data_loader.temporal_split(_eval_df)
-            _test_gr6j = _splits["test"]
+            _val = _splits["val"]
+            _test = _splits["test"]
 
-            _gr6j_metrics = metrics.compute_all_metrics(
-                _test_gr6j["discharge_spec"].values, _test_gr6j["simulated"].values
+            _gr6j_val_m = metrics.compute_all_metrics(
+                _val["discharge_spec"].values, _val["gr6j"].values
+            )
+            _gr6j_test_m = metrics.compute_all_metrics(
+                _test["discharge_spec"].values, _test["gr6j"].values
+            )
+            _hbv_val_m = metrics.compute_all_metrics(
+                _val["discharge_spec"].values, _val["hbv"].values
+            )
+            _hbv_test_m = metrics.compute_all_metrics(
+                _test["discharge_spec"].values, _test["hbv"].values
             )
 
             print(f"\nGR6J-CemaNeige Calibration NSE: {_gr6j_result.score['nse']:.4f}")
             print(f"\nTest Metrics Comparison (Basin {_bid}):")
             print(f"  {'Metric':<12} {'HBV-Light':>12} {'GR6J-CN':>12}")
             print(f"  {'-'*36}")
+            for _mn in ["nse", "kge", "rmse", "pbias"]:
+                print(f"  {_mn:<12} {_hbv_test_m[_mn]:>12.3f} {_gr6j_test_m[_mn]:>12.3f}")
 
-            _hbv_test_metrics = metrics.compute_all_metrics(
-                _test_gr6j["discharge_spec"].values,
-                _eval_df.loc[_test_gr6j.index, "simulated"].values
-                if False else _test_gr6j["simulated"].values  # placeholder
+            # ----- Hydrograph comparison: 2x2 (val + test) x (time series + scatter) -----
+            _fig, _axes = plt.subplots(2, 2, figsize=(16, 10))
+
+            # --- Top-left: Validation time series ---
+            _axes[0, 0].plot(_val.index, _val["discharge_spec"], "k-",
+                             alpha=0.7, linewidth=0.8, label="Observed")
+            _axes[0, 0].plot(_val.index, _val["hbv"], "-",
+                             color="#E53935", alpha=0.7, linewidth=0.8, label="HBV-Light")
+            _axes[0, 0].plot(_val.index, _val["gr6j"], "-",
+                             color="#1E88E5", alpha=0.7, linewidth=0.8, label="GR6J-CN")
+            _axes[0, 0].set_ylabel("Discharge (mm/day)")
+            _axes[0, 0].set_title(
+                f"Validation  (HBV NSE={_hbv_val_m['nse']:.3f},  "
+                f"GR6J NSE={_gr6j_val_m['nse']:.3f})"
             )
+            _axes[0, 0].legend(fontsize=8)
+            _axes[0, 0].grid(True, alpha=0.3)
 
-            for mn in ["nse", "kge", "rmse", "pbias"]:
-                print(f"  {mn:<12} {'--':>12} {_gr6j_metrics[mn]:>12.3f}")
+            # --- Top-right: Test time series ---
+            _axes[0, 1].plot(_test.index, _test["discharge_spec"], "k-",
+                             alpha=0.7, linewidth=0.8, label="Observed")
+            _axes[0, 1].plot(_test.index, _test["hbv"], "-",
+                             color="#E53935", alpha=0.7, linewidth=0.8, label="HBV-Light")
+            _axes[0, 1].plot(_test.index, _test["gr6j"], "-",
+                             color="#1E88E5", alpha=0.7, linewidth=0.8, label="GR6J-CN")
+            _axes[0, 1].set_ylabel("Discharge (mm/day)")
+            _axes[0, 1].set_title(
+                f"Test  (HBV NSE={_hbv_test_m['nse']:.3f},  "
+                f"GR6J NSE={_gr6j_test_m['nse']:.3f})"
+            )
+            _axes[0, 1].legend(fontsize=8)
+            _axes[0, 1].grid(True, alpha=0.3)
 
-            print("\nNote: Different model structures capture different aspects of catchment behavior.")
+            # --- Bottom-left: Scatter — Validation ---
+            _max_val = max(
+                np.nanmax(_val["discharge_spec"]),
+                np.nanmax(_val["hbv"]),
+                np.nanmax(_val["gr6j"]),
+            ) * 1.1
+            _axes[1, 0].scatter(_val["discharge_spec"], _val["hbv"],
+                                alpha=0.3, s=10, color="#E53935", label="HBV-Light")
+            _axes[1, 0].scatter(_val["discharge_spec"], _val["gr6j"],
+                                alpha=0.3, s=10, color="#1E88E5", label="GR6J-CN")
+            _axes[1, 0].plot([0, _max_val], [0, _max_val], "k--", linewidth=1)
+            _axes[1, 0].set_xlabel("Observed (mm/day)")
+            _axes[1, 0].set_ylabel("Simulated (mm/day)")
+            _axes[1, 0].set_title("Scatter: Validation")
+            _axes[1, 0].set_xlim(0, _max_val)
+            _axes[1, 0].set_ylim(0, _max_val)
+            _axes[1, 0].set_aspect("equal")
+            _axes[1, 0].legend(fontsize=8)
+            _axes[1, 0].grid(True, alpha=0.3)
+
+            # --- Bottom-right: Scatter — Test ---
+            _max_test = max(
+                np.nanmax(_test["discharge_spec"]),
+                np.nanmax(_test["hbv"]),
+                np.nanmax(_test["gr6j"]),
+            ) * 1.1
+            _axes[1, 1].scatter(_test["discharge_spec"], _test["hbv"],
+                                alpha=0.3, s=10, color="#E53935", label="HBV-Light")
+            _axes[1, 1].scatter(_test["discharge_spec"], _test["gr6j"],
+                                alpha=0.3, s=10, color="#1E88E5", label="GR6J-CN")
+            _axes[1, 1].plot([0, _max_test], [0, _max_test], "k--", linewidth=1)
+            _axes[1, 1].set_xlabel("Observed (mm/day)")
+            _axes[1, 1].set_ylabel("Simulated (mm/day)")
+            _axes[1, 1].set_title("Scatter: Test")
+            _axes[1, 1].set_xlim(0, _max_test)
+            _axes[1, 1].set_ylim(0, _max_test)
+            _axes[1, 1].set_aspect("equal")
+            _axes[1, 1].legend(fontsize=8)
+            _axes[1, 1].grid(True, alpha=0.3)
+
+            plt.suptitle(
+                f"Conceptual Model Comparison — Basin {_bid}\n"
+                "HBV-Light (14 params) vs GR6J-CemaNeige (8 params)",
+                fontsize=13,
+            )
+            plt.tight_layout()
+            plt.show()
+
+            print("\nNote: Different model structures capture different aspects of")
+            print("catchment behavior. Neither is universally better -- the choice")
+            print("depends on the catchment and the application.")
 
         except Exception as e:
             print(f"GR6J-CemaNeige calibration failed: {e}")
@@ -1402,16 +1636,16 @@ def _(data_loader, multi_basin_results, np, pd, project_root):
     _all_sim = []
     _all_splits = []
 
-    for bid, res in multi_basin_results.items():
+    for _bid, _res in multi_basin_results.items():
         _eval_df_save = pd.DataFrame(
-            {"discharge_spec": res["obs_q"], "simulated": res["sim_q"]},
-            index=res["dates"],
+            {"discharge_spec": _res["obs_q"], "simulated": _res["sim_q"]},
+            index=_res["dates"],
         )
         _splits_save = data_loader.temporal_split(_eval_df_save)
 
         for split_name, split_df in _splits_save.items():
             if len(split_df) > 0:
-                _all_bids.extend([bid] * len(split_df))
+                _all_bids.extend([_bid] * len(split_df))
                 _all_dates.extend(split_df.index.values)
                 _all_obs.extend(split_df["discharge_spec"].values)
                 _all_sim.extend(split_df["simulated"].values)
