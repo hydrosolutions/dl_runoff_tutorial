@@ -13,7 +13,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Notebook 14: Practical Guide & Next Steps
+    # Notebook 15: Practical Guide & Next Steps
 
     Congratulations on completing the Deep Learning for Runoff Forecasting tutorial!
     This final notebook distils everything into **practical guidance** you can take
@@ -552,10 +552,10 @@ def _(mo):
     - **Notebooks 08-09** *(optional)*: Explored modern architectures (Transformers,
       TSMixer, Mamba)
     - **Notebook 10**: Added physics constraints to improve model reliability
-    - **Notebook 11** *(optional)*: Implemented a differentiable conceptual model
-    - **Notebook 12**: Investigated non-stationarity and model robustness
-    - **Notebook 13**: Compared all models head-to-head with statistical rigour
-    - **Notebook 14** *(this one)*: Assembled a practical toolkit for your own work
+    - **Notebook 12** *(optional)*: Implemented a differentiable conceptual model
+    - **Notebook 13**: Investigated non-stationarity and model robustness
+    - **Notebook 14**: Compared all models head-to-head with statistical rigour
+    - **Notebook 15** *(this one)*: Assembled a practical toolkit for your own work
 
     ### The Most Important Lesson
 
@@ -572,7 +572,7 @@ def _(mo):
 
     1. **Pick a project**: Choose a catchment or dataset you care about
     2. **Start simple**: XGBoost baseline first, then add complexity
-    3. **Iterate**: Use the evaluation framework from NB07 and NB13 to compare
+    3. **Iterate**: Use the evaluation framework from NB07 and NB14 to compare
     4. **Share**: Publish your code and data, contribute to the community
     5. **Stay current**: Follow the papers and repositories listed above
 

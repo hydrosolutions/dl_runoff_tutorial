@@ -164,7 +164,7 @@ def _(list_available_predictions, load_predictions, np, pd, Path):
         # -----------------------------------------------------------
         rng = np.random.RandomState(42)
         n_basins = 8
-        basin_ids_list = [f"CH_{i:04d}" for i in range(1, n_basins + 1)]
+        basin_ids_list = [f"CH_{_i:04d}" for _i in range(1, n_basins + 1)]
         dates = pd.date_range("2011-01-01", "2015-12-31", freq="D")
         n_days = len(dates)
 
@@ -212,27 +212,27 @@ def _(list_available_predictions, load_predictions, np, pd, Path):
                 np.where(dates >= "2013-01-01", "val", "train"),
             )
 
-            for pred_vals, model_name in [
+            for _pred_vals, model_name in [
                 (xgb_pred, "xgboost_synth"),
                 (lstm_pred, "lstm_synth"),
                 (biased_pred, "biased_model"),
             ]:
-                for i in range(n_days):
+                for _i in range(n_days):
                     records.append({
                         "basin_id": bid,
-                        "date": dates[i],
-                        "observed": observed[i],
-                        "predicted": pred_vals[i],
-                        "split": split_labels[i],
+                        "date": dates[_i],
+                        "observed": observed[_i],
+                        "predicted": _pred_vals[_i],
+                        "split": split_labels[_i],
                         "model": model_name,
                     })
 
         synth_df = pd.DataFrame(records)
         all_predictions = {}
-        for m in ["xgboost_synth", "lstm_synth", "biased_model"]:
-            all_predictions[m] = synth_df[synth_df["model"] == m].drop(columns=["model"]).reset_index(drop=True)
-            print(f"  Generated {m}: {len(all_predictions[m]):,} rows, "
-                  f"{all_predictions[m]['basin_id'].nunique()} basins")
+        for _m in ["xgboost_synth", "lstm_synth", "biased_model"]:
+            all_predictions[_m] = synth_df[synth_df["model"] == _m].drop(columns=["model"]).reset_index(drop=True)
+            print(f"  Generated {_m}: {len(all_predictions[_m]):,} rows, "
+                  f"{all_predictions[_m]['basin_id'].nunique()} basins")
 
     model_names = list(all_predictions.keys())
     print(f"\nModels available for evaluation: {model_names}")
@@ -278,13 +278,13 @@ def _(mo):
 def _(all_predictions, compute_all_metrics, model_names, np, pd):
     # Compute overall test-set metrics for each model
     summary_rows = []
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
-        metrics = compute_all_metrics(obs, pred)
-        metrics["model"] = m
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
+        metrics = compute_all_metrics(_obs, _pred)
+        metrics["model"] = _m
         summary_rows.append(metrics)
 
     summary_df = pd.DataFrame(summary_rows).set_index("model")
@@ -336,20 +336,20 @@ def _(all_predictions, kge, model_names, np, plt):
 
     colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
-    for ax, comp, label, ideal in zip(axes_kge, components, component_labels, component_ideals):
-        values = []
-        for m in model_names:
-            df_m = all_predictions[m]
-            test_m = df_m[df_m["split"] == "test"]
-            kge_result = kge(test_m["observed"].values, test_m["predicted"].values)
-            values.append(kge_result[comp])
+    for _ax, comp, label, ideal in zip(axes_kge, components, component_labels, component_ideals):
+        _values = []
+        for _m in model_names:
+            _df_m = all_predictions[_m]
+            _test_m = _df_m[_df_m["split"] == "test"]
+            kge_result = kge(_test_m["observed"].values, _test_m["predicted"].values)
+            _values.append(kge_result[comp])
 
-        bars = ax.bar(model_names, values, color=colors[: len(model_names)], edgecolor="black", linewidth=0.5)
-        ax.axhline(ideal, color="black", linestyle="--", linewidth=1, label=f"Ideal = {ideal}")
-        ax.set_title(label, fontsize=12, fontweight="bold")
-        ax.set_ylabel(comp)
-        ax.tick_params(axis="x", rotation=30)
-        ax.legend(fontsize=9)
+        _bars = _ax.bar(model_names, _values, color=colors[: len(model_names)], edgecolor="black", linewidth=0.5)
+        _ax.axhline(ideal, color="black", linestyle="--", linewidth=1, label=f"Ideal = {ideal}")
+        _ax.set_title(label, fontsize=12, fontweight="bold")
+        _ax.set_ylabel(comp)
+        _ax.tick_params(axis="x", rotation=30)
+        _ax.legend(fontsize=9)
 
     fig_kge.suptitle("KGE Decomposition: What Each Model Gets Right (and Wrong)",
                      fontsize=13, fontweight="bold", y=1.02)
@@ -392,25 +392,25 @@ def _(all_predictions, model_names, nse, nse_log, np, plt):
     # Side-by-side: NSE vs log-NSE to show the difference
     fig_nse, ax_nse = plt.subplots(figsize=(8, 5))
 
-    nse_vals = []
+    _nse_vals = []
     log_nse_vals = []
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
-        nse_vals.append(nse(obs, pred))
-        log_nse_vals.append(nse_log(obs, pred))
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
+        _nse_vals.append(nse(_obs, _pred))
+        log_nse_vals.append(nse_log(_obs, _pred))
 
-    x = np.arange(len(model_names))
-    width = 0.35
+    _x = np.arange(len(model_names))
+    _width = 0.35
 
-    bars1 = ax_nse.bar(x - width / 2, nse_vals, width, label="NSE (emphasizes high flows)",
+    bars1 = ax_nse.bar(_x - _width / 2, _nse_vals, _width, label="NSE (emphasizes high flows)",
                        color="#4C72B0", edgecolor="black", linewidth=0.5)
-    bars2 = ax_nse.bar(x + width / 2, log_nse_vals, width, label="log-NSE (emphasizes low flows)",
+    bars2 = ax_nse.bar(_x + _width / 2, log_nse_vals, _width, label="log-NSE (emphasizes low flows)",
                        color="#DD8452", edgecolor="black", linewidth=0.5)
 
-    ax_nse.set_xticks(x)
+    ax_nse.set_xticks(_x)
     ax_nse.set_xticklabels(model_names, rotation=20)
     ax_nse.set_ylabel("Metric Value")
     ax_nse.set_title("NSE vs log-NSE: Different Metrics Tell Different Stories",
@@ -418,7 +418,7 @@ def _(all_predictions, model_names, nse, nse_log, np, plt):
     ax_nse.legend(fontsize=10)
     ax_nse.axhline(0.0, color="gray", linestyle=":", linewidth=0.8, alpha=0.7)
 
-    # Add value labels on bars
+    # Add value labels on _bars
     for bar in list(bars1) + list(bars2):
         height = bar.get_height()
         ax_nse.annotate(f"{height:.2f}",
@@ -482,13 +482,13 @@ def _(all_predictions, flow_duration_curve, model_names, np, plt):
                     label="Observed", zorder=5)
 
     # Predicted FDCs for each model
-    for idx, m in enumerate(model_names):
-        df_m = all_predictions[m]
-        test_m = df_m[(df_m["split"] == "test") & (df_m["basin_id"] == first_basin)]
-        pred_vals = test_m["predicted"].values
-        exc_pred, fdc_pred = flow_duration_curve(pred_vals)
+    for _idx, _m in enumerate(model_names):
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[(_df_m["split"] == "test") & (_df_m["basin_id"] == first_basin)]
+        _pred_vals = _test_m["predicted"].values
+        exc_pred, fdc_pred = flow_duration_curve(_pred_vals)
         ax_fdc.semilogy(exc_pred * 100, fdc_pred, linewidth=1.5,
-                        label=m, color=colors_fdc[idx + 1], linestyle="--")
+                        label=_m, color=colors_fdc[(_idx % (len(colors_fdc) - 1)) + 1], linestyle="--")
 
     ax_fdc.set_xlabel("Exceedance Probability (%)", fontsize=11)
     ax_fdc.set_ylabel("Discharge (mm/day)", fontsize=11)
@@ -544,27 +544,27 @@ def _(all_predictions, first_basin, mdates, model_names, nse, np, plt):
 
     colors_hydro = ["#4C72B0", "#DD8452", "#55A868", "#C44E52"]
 
-    for idx, m in enumerate(model_names):
-        ax = axes_hydro[idx]
-        df_m = all_predictions[m]
-        basin_test = df_m[(df_m["split"] == "test") & (df_m["basin_id"] == first_basin)].copy()
+    for _idx, _m in enumerate(model_names):
+        _ax = axes_hydro[_idx]
+        _df_m = all_predictions[_m]
+        basin_test = _df_m[(_df_m["split"] == "test") & (_df_m["basin_id"] == first_basin)].copy()
         basin_test = basin_test.sort_values("date")
 
-        ax.plot(basin_test["date"], basin_test["observed"], color="black",
+        _ax.plot(basin_test["date"], basin_test["observed"], color="black",
                 linewidth=1.0, label="Observed", alpha=0.85)
-        ax.fill_between(basin_test["date"], 0, basin_test["observed"],
+        _ax.fill_between(basin_test["date"], 0, basin_test["observed"],
                         color="black", alpha=0.08)
-        ax.plot(basin_test["date"], basin_test["predicted"],
-                color=colors_hydro[idx % len(colors_hydro)],
-                linewidth=0.9, label=m, alpha=0.85)
+        _ax.plot(basin_test["date"], basin_test["predicted"],
+                color=colors_hydro[_idx % len(colors_hydro)],
+                linewidth=0.9, label=_m, alpha=0.85)
 
         # Compute NSE for this basin + model
         basin_nse = nse(basin_test["observed"].values, basin_test["predicted"].values)
-        ax.set_title(f"{m}  |  NSE = {basin_nse:.3f}", fontsize=11, fontweight="bold")
-        ax.set_ylabel("Q (mm/day)")
-        ax.legend(loc="upper right", fontsize=9)
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
-        ax.xaxis.set_major_locator(mdates.MonthLocator(interval=3))
+        _ax.set_title(f"{_m}  |  NSE = {basin_nse:.3f}", fontsize=11, fontweight="bold")
+        _ax.set_ylabel("Q (mm/day)")
+        _ax.legend(loc="upper right", fontsize=9)
+        _ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%_m"))
+        _ax.xaxis.set_major_locator(mdates.MonthLocator(interval=3))
 
     axes_hydro[-1].set_xlabel("Date")
     fig_hydro.suptitle(f"Hydrograph Comparison -- Basin {first_basin}",
@@ -584,29 +584,29 @@ def _(all_predictions, first_basin, model_names, np, plt, sns):
     if n_models_sc == 1:
         axes_scatter = [axes_scatter]
 
-    for idx, m in enumerate(model_names):
-        ax = axes_scatter[idx]
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
+    for _idx, _m in enumerate(model_names):
+        _ax = axes_scatter[_idx]
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
 
         # Hexbin for density colouring
-        hb = ax.hexbin(obs, pred, gridsize=40, cmap="YlOrRd", mincnt=1,
+        hb = _ax.hexbin(_obs, _pred, gridsize=40, cmap="YlOrRd", mincnt=1,
                         linewidths=0.1)
 
         # 1:1 line
-        lims = [0, max(np.percentile(obs, 99.5), np.percentile(pred, 99.5))]
-        ax.plot(lims, lims, "k--", linewidth=1, label="1:1 line")
+        _lims = [0, max(np.percentile(_obs, 99.5), np.percentile(_pred, 99.5))]
+        _ax.plot(_lims, _lims, "k--", linewidth=1, label="1:1 line")
 
-        ax.set_xlim(0, lims[1])
-        ax.set_ylim(0, lims[1])
-        ax.set_xlabel("Observed Q (mm/day)")
-        if idx == 0:
-            ax.set_ylabel("Predicted Q (mm/day)")
-        ax.set_title(m, fontsize=11, fontweight="bold")
-        ax.legend(fontsize=9)
-        ax.set_aspect("equal")
+        _ax.set_xlim(0, _lims[1])
+        _ax.set_ylim(0, _lims[1])
+        _ax.set_xlabel("Observed Q (mm/day)")
+        if _idx == 0:
+            _ax.set_ylabel("Predicted Q (mm/day)")
+        _ax.set_title(_m, fontsize=11, fontweight="bold")
+        _ax.legend(fontsize=9)
+        _ax.set_aspect("equal")
 
     fig_scatter.suptitle("Scatter Plots: Predicted vs Observed (All Basins, Test Period)",
                          fontsize=13, fontweight="bold", y=1.02)
@@ -624,34 +624,34 @@ def _(all_predictions, model_names, np, pd, plt, sns):
     if len(model_names) == 1:
         axes_resid = [axes_resid]
 
-    for idx, m in enumerate(model_names):
-        ax = axes_resid[idx]
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
-        residuals = pred - obs
+    for _idx, _m in enumerate(model_names):
+        _ax = axes_resid[_idx]
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
+        residuals = _pred - _obs
 
-        ax.scatter(obs, residuals, alpha=0.15, s=3, color="#4C72B0")
-        ax.axhline(0, color="black", linestyle="--", linewidth=1)
+        _ax.scatter(_obs, residuals, alpha=0.15, s=3, color="#4C72B0")
+        _ax.axhline(0, color="black", linestyle="--", linewidth=1)
 
         # Add a LOWESS smoother to reveal systematic patterns
         # Use a simple binned mean instead for speed
-        bins = np.percentile(obs[~np.isnan(obs)], np.linspace(0, 100, 30))
+        bins = np.percentile(_obs[~np.isnan(_obs)], np.linspace(0, 100, 30))
         bin_centers = []
         bin_means = []
-        for i in range(len(bins) - 1):
-            mask = (obs >= bins[i]) & (obs < bins[i + 1])
-            if mask.sum() > 5:
-                bin_centers.append((bins[i] + bins[i + 1]) / 2)
-                bin_means.append(np.mean(residuals[mask]))
-        ax.plot(bin_centers, bin_means, color="red", linewidth=2, label="Binned mean")
+        for _i in range(len(bins) - 1):
+            _mask = (_obs >= bins[_i]) & (_obs < bins[_i + 1])
+            if _mask.sum() > 5:
+                bin_centers.append((bins[_i] + bins[_i + 1]) / 2)
+                bin_means.append(np.mean(residuals[_mask]))
+        _ax.plot(bin_centers, bin_means, color="red", linewidth=2, label="Binned mean")
 
-        ax.set_xlabel("Observed Q (mm/day)")
-        if idx == 0:
-            ax.set_ylabel("Residual (Pred - Obs)")
-        ax.set_title(m, fontsize=11, fontweight="bold")
-        ax.legend(fontsize=9)
+        _ax.set_xlabel("Observed Q (mm/day)")
+        if _idx == 0:
+            _ax.set_ylabel("Residual (Pred - Obs)")
+        _ax.set_title(_m, fontsize=11, fontweight="bold")
+        _ax.legend(fontsize=9)
 
     fig_resid.suptitle("Residual Analysis: Are Errors Random or Systematic?",
                        fontsize=13, fontweight="bold", y=1.02)
@@ -672,22 +672,22 @@ def _(all_predictions, model_names, np, pd, plt, sns):
     month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-    for idx, m in enumerate(model_names):
-        ax = axes_seasonal[idx]
-        df_m = all_predictions[m].copy()
-        test_m = df_m[df_m["split"] == "test"].copy()
-        test_m["date"] = pd.to_datetime(test_m["date"])
-        test_m["month"] = test_m["date"].dt.month
-        test_m["residual"] = test_m["predicted"] - test_m["observed"]
+    for _idx, _m in enumerate(model_names):
+        _ax = axes_seasonal[_idx]
+        _df_m = all_predictions[_m].copy()
+        _test_m = _df_m[_df_m["split"] == "test"].copy()
+        _test_m["date"] = pd.to_datetime(_test_m["date"])
+        _test_m["month"] = _test_m["date"].dt.month
+        _test_m["residual"] = _test_m["predicted"] - _test_m["observed"]
 
-        sns.boxplot(data=test_m, x="month", y="residual", ax=ax,
+        sns.boxplot(data=_test_m, x="month", y="residual", ax=_ax,
                     fliersize=1, linewidth=0.8, color="#4C72B0", flierprops=dict(alpha=0.3))
-        ax.axhline(0, color="red", linestyle="--", linewidth=1)
-        ax.set_xticklabels(month_names, fontsize=8)
-        ax.set_xlabel("Month")
-        if idx == 0:
-            ax.set_ylabel("Residual (Pred - Obs)")
-        ax.set_title(m, fontsize=11, fontweight="bold")
+        _ax.axhline(0, color="red", linestyle="--", linewidth=1)
+        _ax.set_xticklabels(month_names, fontsize=8)
+        _ax.set_xlabel("Month")
+        if _idx == 0:
+            _ax.set_ylabel("Residual (Pred - Obs)")
+        _ax.set_title(_m, fontsize=11, fontweight="bold")
 
     fig_seasonal.suptitle("Seasonal Error Patterns: Monthly Residual Box Plots (Test Period)",
                           fontsize=13, fontweight="bold", y=1.02)
@@ -729,29 +729,29 @@ def _(all_predictions, compute_all_metrics, model_names, np, pd, plt):
     # Compute metrics by flow regime for each model
     regime_results = []
 
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
 
         # Define thresholds
-        p10 = np.percentile(obs[~np.isnan(obs)], 10)
-        p90 = np.percentile(obs[~np.isnan(obs)], 90)
+        p10 = np.percentile(_obs[~np.isnan(_obs)], 10)
+        p90 = np.percentile(_obs[~np.isnan(_obs)], 90)
 
         regimes = {
-            "Low (< P10)": obs < p10,
-            "Mid (P10-P90)": (obs >= p10) & (obs <= p90),
-            "High (> P90)": obs > p90,
+            "Low (< P10)": _obs < p10,
+            "Mid (P10-P90)": (_obs >= p10) & (_obs <= p90),
+            "High (> P90)": _obs > p90,
         }
 
-        for regime_name, mask in regimes.items():
-            if mask.sum() > 10:
-                m_dict = compute_all_metrics(obs[mask], pred[mask])
-                m_dict["model"] = m
-                m_dict["regime"] = regime_name
-                m_dict["n_samples"] = int(mask.sum())
-                regime_results.append(m_dict)
+        for regime_name, _mask in regimes.items():
+            if _mask.sum() > 10:
+                _m_dict = compute_all_metrics(_obs[_mask], _pred[_mask])
+                _m_dict["model"] = _m
+                _m_dict["regime"] = regime_name
+                _m_dict["n_samples"] = int(_mask.sum())
+                regime_results.append(_m_dict)
 
     regime_df = pd.DataFrame(regime_results)
 
@@ -775,29 +775,29 @@ def _(regime_df, model_names, np, plt):
     metrics_to_plot = [("nse", "NSE"), ("pbias", "PBIAS (%)"), ("rmse", "RMSE")]
     regime_order = ["Low (< P10)", "Mid (P10-P90)", "High (> P90)"]
 
-    for ax, (metric_key, metric_label) in zip(axes_regime, metrics_to_plot):
-        x = np.arange(len(regime_order))
-        width = 0.8 / len(model_names)
+    for _ax, (_metric_key, _metric_label) in zip(axes_regime, metrics_to_plot):
+        _x = np.arange(len(regime_order))
+        _width = 0.8 / len(model_names)
 
-        for i, m in enumerate(model_names):
-            model_data = regime_df[regime_df["model"] == m]
-            values = []
+        for _i, _m in enumerate(model_names):
+            _model_data = regime_df[regime_df["model"] == _m]
+            _values = []
             for regime in regime_order:
-                row = model_data[model_data["regime"] == regime]
-                values.append(row[metric_key].values[0] if len(row) > 0 else np.nan)
+                _row = _model_data[_model_data["regime"] == regime]
+                _values.append(_row[_metric_key].values[0] if len(_row) > 0 else np.nan)
 
-            bars = ax.bar(x + i * width - 0.4 + width / 2, values, width,
-                         label=m, edgecolor="black", linewidth=0.3)
+            _bars = _ax.bar(_x + _i * _width - 0.4 + _width / 2, _values, _width,
+                         label=_m, edgecolor="black", linewidth=0.3)
 
-        ax.set_xticks(x)
-        ax.set_xticklabels(regime_order, fontsize=9, rotation=15)
-        ax.set_ylabel(metric_label)
-        ax.set_title(metric_label, fontsize=11, fontweight="bold")
-        if metric_key == "nse":
-            ax.axhline(0, color="gray", linestyle=":", linewidth=0.8)
-        if metric_key == "pbias":
-            ax.axhline(0, color="gray", linestyle=":", linewidth=0.8)
-        ax.legend(fontsize=8)
+        _ax.set_xticks(_x)
+        _ax.set_xticklabels(regime_order, fontsize=9, rotation=15)
+        _ax.set_ylabel(_metric_label)
+        _ax.set_title(_metric_label, fontsize=11, fontweight="bold")
+        if _metric_key == "nse":
+            _ax.axhline(0, color="gray", linestyle=":", linewidth=0.8)
+        if _metric_key == "pbias":
+            _ax.axhline(0, color="gray", linestyle=":", linewidth=0.8)
+        _ax.legend(fontsize=8)
 
     fig_regime.suptitle("Performance by Flow Regime (Test Period)",
                         fontsize=13, fontweight="bold", y=1.02)
@@ -811,25 +811,25 @@ def _(all_predictions, compute_all_metrics, model_names, np, pd, plt):
     # Rising vs falling limb analysis
     limb_results = []
 
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"].copy()
-        test_m = test_m.sort_values(["basin_id", "date"])
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"].copy()
+        _test_m = _test_m.sort_values(["basin_id", "date"])
 
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
 
         # Compute daily change in observed flow
-        delta_q = np.diff(obs, prepend=obs[0])
+        delta_q = np.diff(_obs, prepend=_obs[0])
         rising = delta_q > 0
         falling = delta_q <= 0
 
-        for limb_name, mask in [("Rising limb", rising), ("Falling limb", falling)]:
-            if mask.sum() > 10:
-                m_dict = compute_all_metrics(obs[mask], pred[mask])
-                m_dict["model"] = m
-                m_dict["limb"] = limb_name
-                limb_results.append(m_dict)
+        for limb_name, _mask in [("Rising limb", rising), ("Falling limb", falling)]:
+            if _mask.sum() > 10:
+                _m_dict = compute_all_metrics(_obs[_mask], _pred[_mask])
+                _m_dict["model"] = _m
+                _m_dict["limb"] = limb_name
+                limb_results.append(_m_dict)
 
     limb_df = pd.DataFrame(limb_results)
 
@@ -848,27 +848,27 @@ def _(all_predictions, compute_all_metrics, model_names, np, pd, plt, sns):
     # Seasonal performance: summer (Apr-Sep) vs winter (Oct-Mar)
     seasonal_results = []
 
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"].copy()
-        test_m["date"] = pd.to_datetime(test_m["date"])
-        test_m["month"] = test_m["date"].dt.month
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"].copy()
+        _test_m["date"] = pd.to_datetime(_test_m["date"])
+        _test_m["month"] = _test_m["date"].dt.month
 
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
-        months = test_m["month"].values
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
+        months = _test_m["month"].values
 
         seasons = {
             "Summer (Apr-Sep)": (months >= 4) & (months <= 9),
             "Winter (Oct-Mar)": (months < 4) | (months > 9),
         }
 
-        for season_name, mask in seasons.items():
-            if mask.sum() > 10:
-                m_dict = compute_all_metrics(obs[mask], pred[mask])
-                m_dict["model"] = m
-                m_dict["season"] = season_name
-                seasonal_results.append(m_dict)
+        for season_name, _mask in seasons.items():
+            if _mask.sum() > 10:
+                _m_dict = compute_all_metrics(_obs[_mask], _pred[_mask])
+                _m_dict["model"] = _m
+                _m_dict["season"] = season_name
+                seasonal_results.append(_m_dict)
 
     seasonal_df = pd.DataFrame(seasonal_results)
 
@@ -877,25 +877,25 @@ def _(all_predictions, compute_all_metrics, model_names, np, pd, plt, sns):
 
     season_order = ["Summer (Apr-Sep)", "Winter (Oct-Mar)"]
 
-    for metric_key, metric_label, ax in [("nse", "NSE", ax_s1), ("pbias", "PBIAS (%)", ax_s2)]:
-        x = np.arange(len(season_order))
-        width = 0.8 / len(model_names)
+    for _metric_key, _metric_label, _ax in [("nse", "NSE", ax_s1), ("pbias", "PBIAS (%)", ax_s2)]:
+        _x = np.arange(len(season_order))
+        _width = 0.8 / len(model_names)
 
-        for i, m in enumerate(model_names):
-            model_data = seasonal_df[seasonal_df["model"] == m]
-            values = []
+        for _i, _m in enumerate(model_names):
+            _model_data = seasonal_df[seasonal_df["model"] == _m]
+            _values = []
             for s in season_order:
-                row = model_data[model_data["season"] == s]
-                values.append(row[metric_key].values[0] if len(row) > 0 else np.nan)
-            ax.bar(x + i * width - 0.4 + width / 2, values, width,
-                   label=m, edgecolor="black", linewidth=0.3)
+                _row = _model_data[_model_data["season"] == s]
+                _values.append(_row[_metric_key].values[0] if len(_row) > 0 else np.nan)
+            _ax.bar(_x + _i * _width - 0.4 + _width / 2, _values, _width,
+                   label=_m, edgecolor="black", linewidth=0.3)
 
-        ax.set_xticks(x)
-        ax.set_xticklabels(season_order, fontsize=10)
-        ax.set_ylabel(metric_label)
-        ax.set_title(f"Seasonal {metric_label}", fontsize=11, fontweight="bold")
-        ax.legend(fontsize=9)
-        ax.axhline(0, color="gray", linestyle=":", linewidth=0.8)
+        _ax.set_xticks(_x)
+        _ax.set_xticklabels(season_order, fontsize=10)
+        _ax.set_ylabel(_metric_label)
+        _ax.set_title(f"Seasonal {_metric_label}", fontsize=11, fontweight="bold")
+        _ax.legend(fontsize=9)
+        _ax.axhline(0, color="gray", linestyle=":", linewidth=0.8)
 
     fig_season.suptitle("Seasonal Performance Comparison (Test Period)",
                         fontsize=13, fontweight="bold", y=1.02)
@@ -934,20 +934,20 @@ def _(all_predictions, evaluate_model, model_names, np, pd, plt, sns):
     # Compute per-basin metrics for each model
     per_basin_metrics = {}
 
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
         basin_metrics = evaluate_model(
-            test_m["observed"].values,
-            test_m["predicted"].values,
-            test_m["basin_id"].values,
+            _test_m["observed"].values,
+            _test_m["predicted"].values,
+            _test_m["basin_id"].values,
         )
-        per_basin_metrics[m] = basin_metrics
+        per_basin_metrics[_m] = basin_metrics
 
-    # Build a combined table: basins x models for NSE
+    # Build a combined table: basins _x models for NSE
     nse_comparison = pd.DataFrame()
-    for m in model_names:
-        nse_comparison[m] = per_basin_metrics[m]["nse"]
+    for _m in model_names:
+        nse_comparison[_m] = per_basin_metrics[_m]["nse"]
 
     nse_comparison = nse_comparison.sort_values(model_names[0], ascending=False)
 
@@ -978,42 +978,42 @@ def _(model_names, nse_comparison, np, plt, sns):
 def _(model_names, nse_comparison, np, plt):
     # Per-basin comparison: scatter plot of Model A vs Model B NSE
     if len(model_names) >= 2:
-        m_a = model_names[0]
-        m_b = model_names[1]
+        _m_a = model_names[0]
+        _m_b = model_names[1]
 
         fig_basin_scatter, ax_bs = plt.subplots(figsize=(6, 6))
 
-        nse_a = nse_comparison[m_a].values
-        nse_b = nse_comparison[m_b].values
+        _nse_a = nse_comparison[_m_a].values
+        _nse_b = nse_comparison[_m_b].values
 
-        ax_bs.scatter(nse_a, nse_b, s=60, c="#4C72B0", edgecolors="black",
+        ax_bs.scatter(_nse_a, _nse_b, s=60, c="#4C72B0", edgecolors="black",
                       linewidth=0.5, zorder=5)
 
         # 1:1 line
-        lims = [min(min(nse_a), min(nse_b)) - 0.05, 1.0]
-        ax_bs.plot(lims, lims, "k--", linewidth=1, label="1:1 line")
+        _lims = [min(min(_nse_a), min(_nse_b)) - 0.05, 1.0]
+        ax_bs.plot(_lims, _lims, "k--", linewidth=1, label="1:1 line")
 
         # Label each point with basin ID
-        for i, basin_id in enumerate(nse_comparison.index):
-            ax_bs.annotate(basin_id, (nse_a[i], nse_b[i]),
+        for _i, basin_id in enumerate(nse_comparison.index):
+            ax_bs.annotate(basin_id, (_nse_a[_i], _nse_b[_i]),
                           fontsize=7, textcoords="offset points",
                           xytext=(4, 4), alpha=0.7)
 
         # Count wins
-        n_a_better = (nse_a > nse_b).sum()
-        n_b_better = (nse_b > nse_a).sum()
-        ax_bs.fill_between(lims, lims, lims[1], alpha=0.06, color="blue",
-                          label=f"{m_b} better: {n_b_better} basins")
-        ax_bs.fill_between(lims, lims[0], lims, alpha=0.06, color="red",
-                          label=f"{m_a} better: {n_a_better} basins")
+        n_a_better = (_nse_a > _nse_b).sum()
+        n_b_better = (_nse_b > _nse_a).sum()
+        ax_bs.fill_between(_lims, _lims, _lims[1], alpha=0.06, color="blue",
+                          label=f"{_m_b} better: {n_b_better} basins")
+        ax_bs.fill_between(_lims, _lims[0], _lims, alpha=0.06, color="red",
+                          label=f"{_m_a} better: {n_a_better} basins")
 
-        ax_bs.set_xlabel(f"{m_a} NSE", fontsize=11)
-        ax_bs.set_ylabel(f"{m_b} NSE", fontsize=11)
-        ax_bs.set_title(f"Per-Basin NSE: {m_a} vs {m_b}", fontsize=12, fontweight="bold")
+        ax_bs.set_xlabel(f"{_m_a} NSE", fontsize=11)
+        ax_bs.set_ylabel(f"{_m_b} NSE", fontsize=11)
+        ax_bs.set_title(f"Per-Basin NSE: {_m_a} vs {_m_b}", fontsize=12, fontweight="bold")
         ax_bs.legend(fontsize=9)
         ax_bs.set_aspect("equal")
-        ax_bs.set_xlim(lims)
-        ax_bs.set_ylim(lims)
+        ax_bs.set_xlim(_lims)
+        ax_bs.set_ylim(_lims)
 
         fig_basin_scatter.tight_layout()
         plt.show()
@@ -1039,10 +1039,10 @@ def _(all_predictions, model_names, np, pd, per_basin_metrics, plt, sns):
 
     # Correlate basin attributes with model performance (NSE)
     print("=== Correlation Between Basin Attributes and Model NSE ===\n")
-    for m in model_names:
-        nse_vals = per_basin_metrics[m]["nse"]
-        joined = basin_attrs.join(nse_vals.rename("nse"), how="inner")
-        print(f"\n{m}:")
+    for _m in model_names:
+        _nse_vals = per_basin_metrics[_m]["nse"]
+        joined = basin_attrs.join(_nse_vals.rename("nse"), how="inner")
+        print(f"\n{_m}:")
         for attr in ["aridity_index", "area_km2", "mean_elevation_m", "snow_fraction"]:
             if len(joined) > 3:
                 corr = joined[attr].corr(joined["nse"])
@@ -1095,18 +1095,18 @@ def _(all_predictions, bootstrap_confidence_intervals, model_names, np, pd, plt)
     ci_results = {}
     print("=== Bootstrap 95% Confidence Intervals (1000 resamples) ===\n")
 
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
         ci = bootstrap_confidence_intervals(
-            test_m["observed"].values,
-            test_m["predicted"].values,
+            _test_m["observed"].values,
+            _test_m["predicted"].values,
             n_bootstrap=1000,
             ci=0.95,
             seed=42,
         )
-        ci_results[m] = ci
-        print(f"{m}:")
+        ci_results[_m] = ci
+        print(f"{_m}:")
         print(f"  NSE = {ci['nse_mean']:.3f}  [{ci['nse_lower']:.3f}, {ci['nse_upper']:.3f}]")
         print(f"  KGE = {ci['kge_mean']:.3f}  [{ci['kge_lower']:.3f}, {ci['kge_upper']:.3f}]")
         print()
@@ -1116,28 +1116,28 @@ def _(all_predictions, bootstrap_confidence_intervals, model_names, np, pd, plt)
 
     y_pos = np.arange(len(model_names))
 
-    for ax, metric_prefix, metric_label in [
+    for _ax, metric_prefix, _metric_label in [
         (ax_ci1, "nse", "NSE"),
         (ax_ci2, "kge", "KGE"),
     ]:
-        means = [ci_results[m][f"{metric_prefix}_mean"] for m in model_names]
-        lowers = [ci_results[m][f"{metric_prefix}_lower"] for m in model_names]
-        uppers = [ci_results[m][f"{metric_prefix}_upper"] for m in model_names]
+        means = [ci_results[_m][f"{metric_prefix}_mean"] for _m in model_names]
+        lowers = [ci_results[_m][f"{metric_prefix}_lower"] for _m in model_names]
+        uppers = [ci_results[_m][f"{metric_prefix}_upper"] for _m in model_names]
 
-        errors_low = [m - l for m, l in zip(means, lowers)]
-        errors_high = [u - m for m, u in zip(means, uppers)]
+        errors_low = [_m - l for _m, l in zip(means, lowers)]
+        errors_high = [u - _m for _m, u in zip(means, uppers)]
 
-        ax.barh(y_pos, means, xerr=[errors_low, errors_high],
+        _ax.barh(y_pos, means, xerr=[errors_low, errors_high],
                 color="#4C72B0", edgecolor="black", linewidth=0.5,
                 capsize=4, error_kw={"linewidth": 1.5})
-        ax.set_yticks(y_pos)
-        ax.set_yticklabels(model_names)
-        ax.set_xlabel(metric_label)
-        ax.set_title(f"{metric_label} with 95% CI", fontsize=11, fontweight="bold")
+        _ax.set_yticks(y_pos)
+        _ax.set_yticklabels(model_names)
+        _ax.set_xlabel(_metric_label)
+        _ax.set_title(f"{_metric_label} with 95% CI", fontsize=11, fontweight="bold")
 
         # Add value labels
-        for i, mean in enumerate(means):
-            ax.text(mean + 0.005, i, f"{mean:.3f}", va="center", fontsize=9)
+        for _i, mean in enumerate(means):
+            _ax.text(mean + 0.005, _i, f"{mean:.3f}", va="center", fontsize=9)
 
     fig_ci.suptitle("Bootstrap Confidence Intervals (Test Period)",
                     fontsize=13, fontweight="bold", y=1.02)
@@ -1154,35 +1154,35 @@ def _(model_names, np, per_basin_metrics, plt, wilcoxon_test):
     if len(model_names) >= 2:
         # Get the common set of basins across all models
         common_basins = set(per_basin_metrics[model_names[0]].index)
-        for m in model_names[1:]:
-            common_basins &= set(per_basin_metrics[m].index)
+        for _m in model_names[1:]:
+            common_basins &= set(per_basin_metrics[_m].index)
         common_basins = sorted(common_basins)
 
         print(f"Number of basins in common: {len(common_basins)}\n")
 
         # Pairwise comparisons
         comparisons = []
-        for i in range(len(model_names)):
-            for j in range(i + 1, len(model_names)):
-                m_a = model_names[i]
-                m_b = model_names[j]
+        for _i in range(len(model_names)):
+            for j in range(_i + 1, len(model_names)):
+                _m_a = model_names[_i]
+                _m_b = model_names[j]
 
-                nse_a = per_basin_metrics[m_a].loc[common_basins, "nse"].values
-                nse_b = per_basin_metrics[m_b].loc[common_basins, "nse"].values
+                _nse_a = per_basin_metrics[_m_a].loc[common_basins, "nse"].values
+                _nse_b = per_basin_metrics[_m_b].loc[common_basins, "nse"].values
 
                 try:
-                    result = wilcoxon_test(nse_a, nse_b, alpha=0.05)
-                    median_diff = np.median(nse_b - nse_a)
+                    result = wilcoxon_test(_nse_a, _nse_b, alpha=0.05)
+                    median_diff = np.median(_nse_b - _nse_a)
                     sig_str = "YES" if result["significant"] else "NO"
 
-                    print(f"{m_a} vs {m_b}:")
+                    print(f"{_m_a} vs {_m_b}:")
                     print(f"  Wilcoxon statistic = {result['statistic']:.1f}")
                     print(f"  p-value = {result['p_value']:.4f}")
                     print(f"  Significant at alpha=0.05? {sig_str}")
-                    print(f"  Median NSE difference ({m_b} - {m_a}) = {median_diff:+.4f}")
+                    print(f"  Median NSE difference ({_m_b} - {_m_a}) = {median_diff:+.4f}")
                     print()
                 except ValueError as e:
-                    print(f"{m_a} vs {m_b}: Could not perform test -- {e}\n")
+                    print(f"{_m_a} vs {_m_b}: Could not perform test -- {e}\n")
     else:
         print("Need at least 2 models for Wilcoxon test.")
     return
@@ -1236,20 +1236,20 @@ def _(all_predictions, compute_all_metrics, model_names, np, pd):
     # Build comprehensive comparison table
     comparison_rows = []
 
-    for m in model_names:
-        df_m = all_predictions[m]
-        test_m = df_m[df_m["split"] == "test"]
-        obs = test_m["observed"].values
-        pred = test_m["predicted"].values
+    for _m in model_names:
+        _df_m = all_predictions[_m]
+        _test_m = _df_m[_df_m["split"] == "test"]
+        _obs = _test_m["observed"].values
+        _pred = _test_m["predicted"].values
 
-        row = compute_all_metrics(obs, pred)
-        row["model"] = m
+        _row = compute_all_metrics(_obs, _pred)
+        _row["model"] = _m
 
         # Add some extra summary stats
-        row["n_test_days"] = len(test_m)
-        row["n_basins"] = test_m["basin_id"].nunique()
+        _row["n_test_days"] = len(_test_m)
+        _row["n_basins"] = _test_m["basin_id"].nunique()
 
-        comparison_rows.append(row)
+        comparison_rows.append(_row)
 
     comparison_table = pd.DataFrame(comparison_rows).set_index("model")
 
@@ -1275,15 +1275,15 @@ def _(comparison_table, model_names, np, plt):
     metrics_radar = ["nse", "nse_log", "kge", "kge_r", "kge_alpha"]
     labels = ["NSE", "log-NSE", "KGE", "KGE-r", "KGE-alpha"]
 
-    # Get values and normalize to 0-1 range (using min=0, max=1 for most metrics)
+    # Get _values and normalize to 0-1 range (using min=0, max=1 for most metrics)
     values_dict = {}
-    for m in model_names:
+    for _m in model_names:
         vals = []
         for metric in metrics_radar:
-            v = comparison_table.loc[m, metric]
+            v = comparison_table.loc[_m, metric]
             # Clip to [0, 1] for display
             vals.append(max(0, min(1, v)))
-        values_dict[m] = vals
+        values_dict[_m] = vals
 
     # Create radar chart
     angles = np.linspace(0, 2 * np.pi, len(labels), endpoint=False).tolist()
@@ -1293,12 +1293,12 @@ def _(comparison_table, model_names, np, plt):
 
     colors_radar = ["#4C72B0", "#DD8452", "#55A868", "#C44E52"]
 
-    for idx, m in enumerate(model_names):
-        vals = values_dict[m] + values_dict[m][:1]
-        ax_radar.plot(angles, vals, "o-", linewidth=2, label=m,
-                     color=colors_radar[idx % len(colors_radar)])
+    for _idx, _m in enumerate(model_names):
+        vals = values_dict[_m] + values_dict[_m][:1]
+        ax_radar.plot(angles, vals, "o-", linewidth=2, label=_m,
+                     color=colors_radar[_idx % len(colors_radar)])
         ax_radar.fill(angles, vals, alpha=0.1,
-                     color=colors_radar[idx % len(colors_radar)])
+                     color=colors_radar[_idx % len(colors_radar)])
 
     ax_radar.set_thetagrids(np.degrees(angles[:-1]), labels, fontsize=10)
     ax_radar.set_ylim(0, 1)
@@ -1316,8 +1316,8 @@ def _(model_names, np, per_basin_metrics, pd):
     # Best model per basin analysis
     if len(model_names) >= 2:
         nse_per_basin = pd.DataFrame()
-        for m in model_names:
-            nse_per_basin[m] = per_basin_metrics[m]["nse"]
+        for _m in model_names:
+            nse_per_basin[_m] = per_basin_metrics[_m]["nse"]
 
         best_model_col = nse_per_basin.idxmax(axis=1)
         best_value_col = nse_per_basin.max(axis=1)
@@ -1328,16 +1328,16 @@ def _(model_names, np, per_basin_metrics, pd):
         })
 
         # Add each model's NSE for reference
-        for m in model_names:
-            best_per_basin[f"nse_{m}"] = nse_per_basin[m]
+        for _m in model_names:
+            best_per_basin[f"nse_{_m}"] = nse_per_basin[_m]
 
         print("=== Best Model Per Basin (by NSE) ===\n")
         print(best_per_basin.round(3).to_string())
 
         print("\n--- Summary ---")
-        for m in model_names:
-            count = (best_model_col == m).sum()
-            print(f"  {m}: best in {count}/{len(best_model_col)} basins")
+        for _m in model_names:
+            count = (best_model_col == _m).sum()
+            print(f"  {_m}: best in {count}/{len(best_model_col)} basins")
     else:
         print("Need at least 2 models for best-per-basin analysis.")
         best_per_basin = pd.DataFrame()
@@ -1424,8 +1424,8 @@ def _(mo):
     comparison = compare_models("outputs/predictions/")
     ```
 
-    In **NB13 (Grand Comparison)**, we will load predictions from *every* model
-    notebook (NB04 through NB12) and produce a unified comparison across all
+    In **NB14 (Grand Comparison)**, we will load predictions from *every* model
+    notebook (NB04 through NB13) and produce a unified comparison across all
     architectures.
     """)
     return
@@ -1461,7 +1461,7 @@ def _(all_predictions, evaluate_model, model_names, np, pd):
     print(f"\n--- Step 2: Median NSE across basins = {basin_metrics_demo['nse'].median():.3f} ---")
     print(f"--- Step 2: Mean KGE across basins = {basin_metrics_demo['kge'].mean():.3f} ---")
 
-    print("\n--- Step 3: This same workflow applies to NB08, NB09, NB10, ... NB13 ---")
+    print("\n--- Step 3: This same workflow applies to NB08, NB09, NB10, ... NB14 ---")
     return (basin_metrics_demo,)
 
 
@@ -1501,7 +1501,7 @@ def _(mo):
 
     6. **The evaluation framework is reusable.**
        The standard prediction format and evaluation functions established here will
-       be used in every subsequent notebook, culminating in NB13's grand comparison.
+       be used in every subsequent notebook, culminating in NB14's grand comparison.
 
     ### Evaluation Checklist for Any Hydrological Model
 

@@ -253,16 +253,16 @@ The project includes pre-configured VS Code tasks for common operations. Access 
 
 ```
 dl_runoff_tutorial/
-├── notebooks/              # Tutorial marimo notebooks (01-14)
+├── notebooks/              # Tutorial marimo notebooks (01-15)
 │   ├── 01_introduction.py
 │   ├── 02_from_regression_to_nn.py
 │   ├── 03_data_preparation.py
 │   ├── 04_conceptual_model_baseline.py  # HBV-Light (pydrology)
 │   ├── 05_xgboost_baseline.py
 │   ├── 06_lstm_from_scratch.py
-│   ├── ...                 # 07-12: evaluation, advanced models, physics
-│   ├── 13_grand_comparison.py
-│   └── 14_practical_guide.py
+│   ├── ...                 # 07-13: evaluation, advanced models, physics
+│   ├── 14_grand_comparison.py
+│   └── 15_practical_guide.py
 ├── src/                    # Reusable modules
 │   ├── data_loader.py      # CAMELS-CH loading, splitting, sequences
 │   ├── metrics.py          # NSE, KGE, PBIAS, flow duration curves
@@ -285,7 +285,7 @@ dl_runoff_tutorial/
 ### Tutorial Sequence
 
 Follow the notebooks in order. Notebooks marked *(optional)* can be skipped without
-breaking the flow -- the grand comparison (NB13) will still work with whichever models
+breaking the flow -- the grand comparison (NB14) will still work with whichever models
 you choose to run.
 
 #### Phase 1: Foundations
@@ -305,10 +305,11 @@ you choose to run.
 
 #### Phase 4: Physics-Informed & Beyond
 10. **10_physics_informed_dl.py**: Mass conservation and physics-guided constraints
-11. **11_differentiable_models.py** *(optional)*: HBV in PyTorch -- differentiable calibration
-12. **12_nonstationarity.py**: Non-stationarity and model robustness
-13. **13_grand_comparison.py**: Head-to-head comparison of all models
-14. **14_practical_guide.py**: Applying DL to your own data
+11. **11_probabilistic_forecasting.py**: Quantile regression, prediction intervals, CRPS evaluation
+12. **12_differentiable_models.py** *(optional)*: HBV in PyTorch -- differentiable calibration
+13. **13_nonstationarity.py**: Non-stationarity and model robustness
+14. **14_grand_comparison.py**: Head-to-head comparison of all models
+15. **15_practical_guide.py**: Applying DL to your own data
 
 ### Running Notebooks
 

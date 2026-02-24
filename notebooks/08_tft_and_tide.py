@@ -15,7 +15,7 @@ def _(mo):
     mo.md(r"""
     # Notebook 08: Temporal Fusion Transformer & TiDE (OPTIONAL)
 
-    > **This notebook is optional.** If you skip it, the grand comparison (NB13)
+    > **This notebook is optional.** If you skip it, the grand comparison (NB14)
     > will work with whichever models you have trained.
 
     In this notebook we move beyond LSTMs and explore two modern forecasting
@@ -1670,8 +1670,8 @@ def _(mo):
     ## 8. Save Predictions
 
     We save the TFT and TiDE predictions in the standard format used by the
-    grand comparison notebook (NB13).  This allows you to include these
-    optional models in the final comparison even if you run NB12 later.
+    grand comparison notebook (NB14).  This allows you to include these
+    optional models in the final comparison even if you run NB13 later.
     """)
     return
 
@@ -1711,7 +1711,7 @@ def _(np, save_predictions, tft_predictions, tide_predictions, Path):
         output_dir=_output_dir,
     )
 
-    print("\nBoth prediction files saved. They will be picked up by NB13.")
+    print("\nBoth prediction files saved. They will be picked up by NB14.")
     return
 
 

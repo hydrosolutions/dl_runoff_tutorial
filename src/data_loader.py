@@ -454,7 +454,7 @@ def save_predictions(
     output_dir: Path = Path("outputs/predictions"),
 ) -> Path:
     """
-    Save model predictions in the standard format for the grand comparison (NB12).
+    Save model predictions in the standard format for the grand comparison (NB14).
 
     Args:
         basin_ids: Array of basin IDs for each prediction.

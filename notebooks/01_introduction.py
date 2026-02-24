@@ -249,10 +249,11 @@ def _(mo):
 
     ### Phase 4: Physics-Informed & Beyond
     - **Notebook 10**: Physics-informed deep learning
-    - **Notebook 11**: Differentiable conceptual models
-    - **Notebook 12**: Non-stationarity and robustness
-    - **Notebook 13**: Grand model comparison
-    - **Notebook 14**: Practical guide and next steps
+    - **Notebook 11**: Probabilistic forecasting (quantile regression, prediction intervals)
+    - **Notebook 12**: Differentiable conceptual models
+    - **Notebook 13**: Non-stationarity and robustness
+    - **Notebook 14**: Grand model comparison
+    - **Notebook 15**: Practical guide and next steps
 
     ### What You'll Have at the End
 

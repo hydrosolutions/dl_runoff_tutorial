@@ -1430,7 +1430,7 @@ def _(
     print(f"\nPredictions saved:")
     print(f"  Single-basin: {_single_path}")
     print(f"  Regional:     {_regional_path}")
-    print(f"\nThese will be loaded in the comparison notebook (NB13) to evaluate")
+    print(f"\nThese will be loaded in the comparison notebook (NB14) to evaluate")
     print("XGBoost against HBV-Light, LSTM, Transformer, and other models.")
     return
 

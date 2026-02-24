@@ -15,7 +15,7 @@ def _(mo):
     mo.md(r"""
     # Notebook 09: TSMixer & Mamba -- Beyond Attention (OPTIONAL)
 
-    > **This notebook is optional.** If you skip it, the grand comparison (NB13)
+    > **This notebook is optional.** If you skip it, the grand comparison (NB14)
     > will work with whichever models you have trained.
 
     In the previous notebook we explored attention-based architectures (TFT, TiDE).
@@ -1082,7 +1082,7 @@ def _(mo):
 
     ## 7. Save Predictions
 
-    We save predictions in the standard parquet format so NB13 (Grand
+    We save predictions in the standard parquet format so NB14 (Grand
     Comparison) can pick them up.
     """)
     return

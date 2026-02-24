@@ -13,9 +13,9 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Notebook 11: Differentiable Conceptual Models (Optional)
+    # Notebook 12: Differentiable Conceptual Models (Optional)
 
-    > **This notebook is optional.** If you skip it, the grand comparison (NB13) will
+    > **This notebook is optional.** If you skip it, the grand comparison (NB14) will
     > work with whichever models you have trained. This notebook is for readers who
     > want to explore the frontier of hybrid modeling, where physics-based structure
     > meets data-driven optimization.
@@ -1359,7 +1359,7 @@ def _(mo):
     ## Part 4: Comparison and Saving Predictions
 
     Let us compare the differentiable HBV and hybrid HBV on the test period, and
-    save predictions for the grand comparison in NB13.
+    save predictions for the grand comparison in NB14.
     """)
     return
 
@@ -1561,7 +1561,7 @@ def _(mo):
 
     ---
 
-    **Next**: The grand comparison (NB13) brings all these models together --
+    **Next**: The grand comparison (NB14) brings all these models together --
     XGBoost, LSTM, physics-informed, and differentiable -- for a side-by-side
     evaluation.
     """)

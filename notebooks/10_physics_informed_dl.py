@@ -1680,7 +1680,7 @@ def _(baseline_history, mc_lstm_history, multitask_history, physics_history, plt
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### Save Predictions for Grand Comparison (NB13)
+    ### Save Predictions for Grand Comparison (NB14)
     """)
     return
 
@@ -1780,9 +1780,11 @@ def _(mo):
 
     ---
 
-    **Next**: In Notebook 11 (optional), we go further along the physics-data
-    spectrum by implementing differentiable conceptual models (HBV in PyTorch)
-    and neural-network-augmented hybrids.
+    **Next**: In Notebook 11 (Probabilistic Forecasting), we teach the LSTM to
+    output calibrated prediction intervals using quantile regression and
+    multi-objective (NSE + log-NSE) loss functions.  Then in Notebook 12
+    (optional), we go further along the physics-data spectrum by implementing
+    differentiable conceptual models (HBV in PyTorch).
     """)
     return
 

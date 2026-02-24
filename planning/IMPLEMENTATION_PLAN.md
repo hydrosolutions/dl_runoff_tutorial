@@ -81,15 +81,15 @@ Hydrologists with:
 - [x] Per-basin performance comparison (NSE/KGE bar charts)
 - [x] Parameter variability heatmap across basins
 - [x] Brief GR6J-CemaNeige comparison (optional)
-- [x] Save predictions in standard parquet format for NB13
-- [x] Pedagogical arc: traditional calibration → differentiable calibration (NB11)
+- [x] Save predictions in standard parquet format for NB14
+- [x] Pedagogical arc: traditional calibration → differentiable calibration (NB12)
 
 ### Notebook 05: Machine Learning Baseline (XGBoost)
 - [ ] Feature engineering for tabular hydrological models
 - [ ] Single-basin and multi-basin XGBoost training
 - [ ] Hyperparameter tuning (grid search)
 - [ ] SHAP-based model interpretation
-- [ ] Save predictions for grand comparison (NB13)
+- [ ] Save predictions for grand comparison (NB14)
 
 ---
 
@@ -101,7 +101,7 @@ Hydrologists with:
 - [ ] Training loop step-by-step
 - [ ] Single-basin and multi-basin training
 - [ ] Comparison with XGBoost baseline (NB05)
-- [ ] Save predictions for grand comparison (NB13)
+- [ ] Save predictions for grand comparison (NB14)
 
 ### Notebook 07: Evaluation Deep Dive
 - [ ] Hydrological evaluation metrics (NSE, KGE, bias, flow duration curves)
@@ -128,24 +128,31 @@ Hydrologists with:
 - [ ] MC-LSTM and physics-guided architectures
 - [ ] Soft vs hard constraints
 
-### Notebook 11: Differentiable Conceptual Models (Optional)
+### Notebook 11: Probabilistic Forecasting
+- [x] NSE + log-NSE multi-objective loss (low-flow improvement)
+- [x] Quantile regression LSTM (prediction intervals)
+- [x] Probabilistic evaluation: CRPS, reliability, sharpness, PIT histogram
+- [x] Flow-regime uncertainty analysis (conditional calibration)
+- [x] Save predictions for grand comparison (NB14)
+
+### Notebook 12: Differentiable Conceptual Models (Optional)
 - [ ] HBV implemented in PyTorch
 - [ ] Gradient-based calibration vs evolutionary algorithms
 - [ ] Hybrid differentiable models
 - [ ] Pedagogical link back to NB04 (traditional HBV calibration)
 
-### Notebook 12: Non-Stationarity
+### Notebook 13: Non-Stationarity
 - [ ] Climate change and non-stationarity challenges
 - [ ] Model robustness evaluation
 - [ ] Transfer learning approaches
 
-### Notebook 13: Grand Model Comparison
-- [ ] Load predictions from all notebooks (NB04-NB12)
+### Notebook 14: Grand Model Comparison
+- [ ] Load predictions from all notebooks (NB04-NB13)
 - [ ] Unified performance comparison
 - [ ] Statistical significance testing
 - [ ] Recommendations by use case
 
-### Notebook 14: Practical Guide & Next Steps
+### Notebook 15: Practical Guide & Next Steps
 - [ ] Checklist for applying DL to your own data
 - [ ] Computational considerations
 - [ ] Reproducibility best practices
@@ -182,9 +189,9 @@ Hydrologists with:
 ### 2026-02-23
 - NB03 (Data Preparation) — complete
 - NB04 (Conceptual Model Baseline) — created with HBV-Light + GR6J-CemaNeige
-- Notebooks renumbered: old NB04-NB13 → NB05-NB14
+- Notebooks renumbered: old NB04-NB13 → NB05-NB15
 - NB05 (XGBoost) reframed as ML baseline (was "the" baseline)
-- Cross-references updated across all 14 notebooks
+- Cross-references updated across all 15 notebooks
 - `pydrology` dependency added to `pyproject.toml`
 
 ---
@@ -201,8 +208,8 @@ Hydrologists with:
 ### 2026-02-23
 - **camelsch package adopted**: Replaced ~320 lines of custom CSV-parsing code in `src/data_loader.py` with thin wrappers around the [`camelsch`](https://github.com/hydrosolutions/camelsch) package (v0.1.0). The package handles download, attribute loading, and time series loading. NB03 now uses `camelsch` directly for exploration (`list_basins`, `list_variables`). The `src/data_loader` wrappers remain for backward compatibility with NB04+.
 - **pydrology adopted for NB04**: Using [`pydrology`](https://github.com/CooperBigFoot/pydrology) (Rust-backed, installed from git) for HBV-Light and GR6J-CemaNeige calibration. Lumped models are standard for CAMELS benchmarks (Kratzert et al. 2019). NB04 includes `HAS_PYDROLOGY` flag with synthetic fallback for environments where Rust toolchain is unavailable.
-- **Conceptual model as primary baseline**: HBV-Light (14 params) chosen over GR4J because it creates a pedagogical arc to NB11 (differentiable HBV in PyTorch). GR6J-CemaNeige included as brief optional comparison.
-- **Tutorial restructured to 14 notebooks**: Inserted NB04 (Conceptual Model Baseline) before XGBoost. Reframed XGBoost as "ML baseline" rather than "the scientific baseline." The fundamental question is now "Can DL outperform traditional hydrological models?" not just "Can DL beat tabular ML?"
+- **Conceptual model as primary baseline**: HBV-Light (14 params) chosen over GR4J because it creates a pedagogical arc to NB12 (differentiable HBV in PyTorch). GR6J-CemaNeige included as brief optional comparison.
+- **Tutorial restructured to 15 notebooks**: Inserted NB04 (Conceptual Model Baseline) before XGBoost. Reframed XGBoost as "ML baseline" rather than "the scientific baseline." The fundamental question is now "Can DL outperform traditional hydrological models?" not just "Can DL beat tabular ML?"
 
 ### Key Analogies to Use
 - Loss function ↔ Objective function in calibration
@@ -210,7 +217,7 @@ Hydrologists with:
 - LSTM cell state ↔ Catchment storage
 - Backpropagation ↔ Automatic sensitivity-based calibration
 - Overfitting ↔ Over-calibration to specific events
-- HBV parameters ↔ Neural network weights (NB04 → NB11 arc)
+- HBV parameters ↔ Neural network weights (NB04 → NB12 arc)
 
 ### Resources to Reference
 - Kratzert et al. (2018) - "Rainfall-runoff modelling using LSTM"

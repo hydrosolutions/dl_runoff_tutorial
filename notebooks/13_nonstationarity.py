@@ -13,7 +13,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Notebook 12: Non-Stationarity in Hydrological Modeling
+    # Notebook 13: Non-Stationarity in Hydrological Modeling
 
     Climate change, land-use change, and river regulation are altering flow regimes
     around the world. Most ML models assume that the future will look like the past
@@ -967,7 +967,7 @@ def _(mo):
     | Research / attribution | Physics-constrained hybrid models |
     | Unknown future conditions | Conservative: physics-based model ensemble |
 
-    > In Notebook 13 we will bring these robustness findings together with overall
+    > In Notebook 14 we will bring these robustness findings together with overall
     > performance metrics in the **Grand Model Comparison**.
 
     ---

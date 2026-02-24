@@ -335,6 +335,160 @@ def train_model(
 # ---------------------------------------------------------------------------
 
 
+class NSELoss(nn.Module):
+    """
+    Nash-Sutcliffe Efficiency loss for hydrological models.
+
+    Computes ``1 - NSE`` so that minimising the loss maximises NSE.
+    Optionally combines standard NSE with log-NSE to balance performance
+    across high and low flow regimes.
+
+    **Why this matters for low flows:**
+    Standard MSE is dominated by large flood peaks because errors are
+    squared.  Log-NSE compresses the discharge range so that a 0.1 m³/s
+    error at low flow receives comparable weight to a 10 m³/s error at
+    high flow.  Combining both produces a model that performs well across
+    the full flow range.
+
+    The total loss is::
+
+        L = alpha * (1 - NSE) + (1 - alpha) * (1 - log-NSE)
+
+    Args:
+        alpha: Blending weight in [0, 1].
+            - ``alpha=1.0`` → pure NSE loss (high-flow focus)
+            - ``alpha=0.0`` → pure log-NSE loss (low-flow focus)
+            - ``alpha=0.5`` → equal blend (recommended starting point)
+        eps: Small constant added before ``log`` to avoid ``log(0)``.
+            Default ``0.01`` corresponds to ~0.01 m³/s, below which
+            observations are typically unreliable anyway.
+
+    Example:
+        >>> loss_fn = NSELoss(alpha=0.5)
+        >>> loss = loss_fn(predictions, targets)
+    """
+
+    def __init__(self, alpha: float = 0.5, eps: float = 0.01):
+        super().__init__()
+        if not 0.0 <= alpha <= 1.0:
+            raise ValueError(f"alpha must be in [0, 1], got {alpha}")
+        self.alpha = alpha
+        self.eps = eps
+
+    @staticmethod
+    def _nse_loss(pred: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
+        """1 - NSE, clamped to [0, 2] to keep gradients bounded."""
+        ss_res = torch.sum((pred - obs) ** 2)
+        ss_tot = torch.sum((obs - obs.mean()) ** 2)
+        # Guard against constant observations (ss_tot ≈ 0)
+        nse = 1.0 - ss_res / (ss_tot + 1e-10)
+        return torch.clamp(1.0 - nse, min=0.0, max=2.0)
+
+    def _log_nse_loss(self, pred: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
+        """1 - NSE computed in log space."""
+        log_pred = torch.log(pred + self.eps)
+        log_obs = torch.log(obs + self.eps)
+        ss_res = torch.sum((log_pred - log_obs) ** 2)
+        ss_tot = torch.sum((log_obs - log_obs.mean()) ** 2)
+        nse = 1.0 - ss_res / (ss_tot + 1e-10)
+        return torch.clamp(1.0 - nse, min=0.0, max=2.0)
+
+    def forward(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        """
+        Compute the blended NSE + log-NSE loss.
+
+        Args:
+            predictions: Predicted discharge, shape ``(batch_size,)``.
+            targets: Observed discharge, same shape.
+
+        Returns:
+            Scalar loss tensor.
+        """
+        if self.alpha == 1.0:
+            return self._nse_loss(predictions, targets)
+        if self.alpha == 0.0:
+            return self._log_nse_loss(predictions, targets)
+        return (
+            self.alpha * self._nse_loss(predictions, targets)
+            + (1.0 - self.alpha) * self._log_nse_loss(predictions, targets)
+        )
+
+
+class QuantileLoss(nn.Module):
+    """
+    Quantile (pinball) loss for probabilistic discharge forecasting.
+
+    Instead of predicting a single "best guess", the model outputs one
+    value per quantile (e.g., the 10th, 50th, and 90th percentiles).
+    This gives calibrated prediction intervals and naturally captures
+    low-flow behaviour through the lower quantiles.
+
+    For a single quantile *tau*, the loss is::
+
+        L_tau = mean( max(tau * e, (tau - 1) * e) )    where e = obs - pred
+
+    This is **asymmetric**: for ``tau = 0.1`` (10th percentile), under-
+    predictions are penalised 9x more than over-predictions, pushing the
+    model toward a value that only 10% of observations fall below.
+
+    When multiple quantiles are supplied, the losses are averaged across
+    quantiles so a single model learns the full conditional distribution.
+
+    **Usage with models:**
+    The model's output layer should have ``output_size = len(quantiles)``
+    instead of 1.  Each output channel corresponds to one quantile.
+
+    Args:
+        quantiles: List of quantile levels in (0, 1).
+            Default ``[0.1, 0.5, 0.9]`` gives a median prediction with
+            an 80% prediction interval.
+
+    Example:
+        >>> loss_fn = QuantileLoss(quantiles=[0.1, 0.5, 0.9])
+        >>> # model outputs shape (batch_size, 3)
+        >>> loss = loss_fn(predictions, targets)
+    """
+
+    def __init__(self, quantiles: Optional[list[float]] = None):
+        super().__init__()
+        if quantiles is None:
+            quantiles = [0.1, 0.5, 0.9]
+        for q in quantiles:
+            if not 0.0 < q < 1.0:
+                raise ValueError(f"Quantiles must be in (0, 1), got {q}")
+        self.register_buffer("quantiles", torch.tensor(quantiles, dtype=torch.float32))
+
+    def forward(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        """
+        Compute the average pinball loss across all quantiles.
+
+        Args:
+            predictions: Shape ``(batch_size, n_quantiles)``.
+                Each column is the predicted value for one quantile.
+            targets: Shape ``(batch_size,)`` or ``(batch_size, 1)``.
+                Observed discharge values.
+
+        Returns:
+            Scalar loss tensor.
+        """
+        # Ensure targets have shape (batch_size, 1) for broadcasting
+        if targets.dim() == 1:
+            targets = targets.unsqueeze(-1)
+
+        # predictions: (batch_size, n_quantiles)
+        # targets:     (batch_size, 1)   → broadcasts across quantiles
+        errors = targets - predictions  # (batch_size, n_quantiles)
+
+        # quantiles: (n_quantiles,) → broadcasts across batch
+        # Pinball loss: tau * max(e, 0) + (1 - tau) * max(-e, 0)
+        #             = max(tau * e, (tau - 1) * e)
+        loss = torch.maximum(
+            self.quantiles * errors,
+            (self.quantiles - 1.0) * errors,
+        )
+        return loss.mean()
+
+
 class PhysicsInformedLoss(nn.Module):
     """
     Physics-informed loss for hydrological models.

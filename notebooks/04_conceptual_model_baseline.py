@@ -183,10 +183,10 @@ def _(mo):
     | **Routing** | `MAXBAS` | Triangular unit hydrograph length | d | [1.0, 7.0] |
 
     **Key insight**: You already understand this model -- what's new here is using it as
-    a benchmark. Later, in Notebook 11 (Differentiable Models), we will implement HBV
+    a benchmark. Later, in Notebook 12 (Differentiable Models), we will implement HBV
     *in PyTorch* and calibrate it with gradient descent instead of evolutionary algorithms.
     That creates a powerful pedagogical arc: **traditional calibration (this notebook) ->
-    differentiable calibration (NB11)**.
+    differentiable calibration (NB12)**.
     """)
     return
 
@@ -981,7 +981,7 @@ def _(mo):
     - If baseflow is too low in summer, the lower zone (`K2`, `SLZ`) may drain too fast
     - If flood peaks are missed, surface flow parameters (`K0`, `UZL`) may need adjustment
 
-    This diagnostic capability is what differentiable models (Notebook 11) try to
+    This diagnostic capability is what differentiable models (Notebook 12) try to
     preserve while gaining the flexibility of neural networks.
     """)
     return
@@ -1616,7 +1616,7 @@ def _(mo):
     ## 13. Save Predictions
 
     We save HBV-Light predictions in the standard parquet format so they are
-    automatically discovered by the grand comparison notebook (NB13).
+    automatically discovered by the grand comparison notebook (NB14).
     """)
     return
 
@@ -1664,7 +1664,7 @@ def _(data_loader, multi_basin_results, np, pd, project_root):
     print(f"\nHBV-Light predictions saved to: {_hbv_path}")
     print(f"  Total records: {len(_all_bids)}")
     print(f"  Basins: {sorted(set(_all_bids))}")
-    print(f"\nThis file will be automatically discovered by the grand comparison (NB13).")
+    print(f"\nThis file will be automatically discovered by the grand comparison (NB14).")
     return
 
 
@@ -1721,8 +1721,8 @@ def _(metrics_test_hbv, mo):
     |--------------|-----------------|
     | **NB05: XGBoost** | Can generic pattern recognition match hydrological knowledge? |
     | **NB06: LSTM** | Can sequence learning outperform both HBV and XGBoost? |
-    | **NB11: Differentiable HBV** | Can we get the best of both worlds? (HBV structure + DL calibration) |
-    | **NB13: Grand Comparison** | Head-to-head comparison of all approaches |
+    | **NB12: Differentiable HBV** | Can we get the best of both worlds? (HBV structure + DL calibration) |
+    | **NB14: Grand Comparison** | Head-to-head comparison of all approaches |
 
     ---
 

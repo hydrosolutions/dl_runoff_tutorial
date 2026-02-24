@@ -13,7 +13,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Notebook 13: Grand Model Comparison
+    # Notebook 14: Grand Model Comparison
 
     This is the **synthesis notebook** of the tutorial. We bring together every
     model trained in the preceding notebooks and compare them rigorously on the
@@ -552,7 +552,7 @@ def _(mo):
 
     ## 6. Non-Stationarity Robustness
 
-    Drawing on the findings from Notebook 12, we show how each model handles the
+    Drawing on the findings from Notebook 13, we show how each model handles the
     early vs late test period split (a proxy for distribution shift).
     """)
     return

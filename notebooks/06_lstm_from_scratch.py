@@ -24,7 +24,7 @@ def _(mo):
     4. Write a **training loop by hand** so you understand every step
     5. Train on a **single basin** and compare with the XGBoost baseline from NB05
     6. Scale up to **regional multi-basin training** (the Kratzert approach)
-    7. Save predictions in the standard format for the grand comparison (NB13)
+    7. Save predictions in the standard format for the grand comparison (NB14)
 
     ## Prerequisites
 
@@ -1129,9 +1129,9 @@ def _(
     pred_test_norm = predict(single_model, X_test)
 
     # Inverse-transform back to original discharge units
-    pred_train_orig = target_normalizer.inverse_transform(pred_train_norm)
-    pred_val_orig = target_normalizer.inverse_transform(pred_val_norm)
-    pred_test_orig = target_normalizer.inverse_transform(pred_test_norm)
+    pred_train_orig = np.maximum(target_normalizer.inverse_transform(pred_train_norm), 0.0)
+    pred_val_orig = np.maximum(target_normalizer.inverse_transform(pred_val_norm), 0.0)
+    pred_test_orig = np.maximum(target_normalizer.inverse_transform(pred_test_norm), 0.0)
     obs_train_orig = target_normalizer.inverse_transform(y_train)
     obs_val_orig = target_normalizer.inverse_transform(y_val)
     obs_test_orig = target_normalizer.inverse_transform(y_test)
@@ -1352,6 +1352,7 @@ def _(
     X_reg_test_list, y_reg_test_list, s_reg_test_list = [], [], []
     dates_reg_test_dict = {}  # for per-basin evaluation later
     basin_ids_test_list = []
+    target_normalizers = {}  # store per-basin target normalizers for inverse transform
 
     for _bid in basin_ids_all:
         _df = basin_data_all[_bid].copy()
@@ -1367,6 +1368,7 @@ def _(
         # Normalise (fit on train only)
         _fnorm = Normalizer("zscore").fit(_df_tr[_forcing_cols].values)
         _tnorm = Normalizer("log_zscore").fit(_df_tr[[DEFAULT_TARGET]].values)
+        target_normalizers[_bid] = _tnorm
 
         for _part in [_df_tr, _df_va, _df_te]:
             _part[_forcing_cols] = _fnorm.transform(_part[_forcing_cols].values)
@@ -1487,6 +1489,7 @@ def _(
         s_reg_train,
         s_reg_val,
         static_attrs,
+        target_normalizers,
         y_reg_test,
         y_reg_train,
         y_reg_val,
@@ -1520,6 +1523,7 @@ def _(
     plt,
     regional_model,
     s_reg_test,
+    target_normalizers,
     torch,
     y_reg_test,
 ):
@@ -1528,26 +1532,43 @@ def _(
     _test_ds = RunoffSequenceDataset(X_reg_test, y_reg_test, s_reg_test)
     _test_loader = DataLoader(_test_ds, batch_size=BATCH_SIZE, shuffle=False)
 
-    reg_preds_all = []
+    _reg_preds_norm = []
     with torch.no_grad():
         for batch in _test_loader:
             _X, _s, _y = batch
             _X = _X.to(device)
             _s = _s.to(device)
             _out = regional_model(_X, _s).squeeze(-1).cpu().numpy()
-            reg_preds_all.append(_out)
+            _reg_preds_norm.append(_out)
 
-    reg_preds_all = np.concatenate(reg_preds_all)
+    _reg_preds_norm = np.concatenate(_reg_preds_norm)
+
+    # ── Inverse-transform predictions & observations per basin ────────────
+    # The model predicts in normalised (log-zscore) space.  We must convert
+    # back to original discharge units before evaluation and saving.
+    _basin_arr = np.array(basin_ids_test_list)
+    reg_preds_all = np.empty_like(_reg_preds_norm)
+    reg_obs_all = np.empty_like(y_reg_test)
+
+    for _bid in basin_ids_all:
+        _mask = _basin_arr == _bid
+        if _mask.sum() == 0:
+            continue
+        _tnorm = target_normalizers[_bid]
+        reg_preds_all[_mask] = _tnorm.inverse_transform(_reg_preds_norm[_mask])
+        reg_obs_all[_mask] = _tnorm.inverse_transform(y_reg_test[_mask])
+
+    # Clip predictions: discharge cannot be negative
+    reg_preds_all = np.maximum(reg_preds_all, 0.0)
 
     # ── Per-basin metrics ─────────────────────────────────────────────────
-    _basin_arr = np.array(basin_ids_test_list)
     per_basin_metrics = {}
 
     for _bid in basin_ids_all:
         _mask = _basin_arr == _bid
         if _mask.sum() < 10:
             continue
-        _obs = y_reg_test[_mask]
+        _obs = reg_obs_all[_mask]
         _pred = reg_preds_all[_mask]
         _m = compute_all_metrics(_obs, _pred)
         per_basin_metrics[_bid] = _m
@@ -1573,7 +1594,7 @@ def _(
     plt.show()
 
     print(f"\nMedian NSE across basins: {per_basin_df['nse'].median():.4f}")
-    return per_basin_df, per_basin_metrics, reg_preds_all
+    return per_basin_df, per_basin_metrics, reg_obs_all, reg_preds_all
 
 
 # ======================================================================
@@ -1681,7 +1702,7 @@ def _(mo):
     ## 8. Save Predictions
 
     We save predictions in the standard format used across all notebooks.
-    This makes it easy to load them for the grand comparison in NB13.
+    This makes it easy to load them for the grand comparison in NB14.
     """)
     return
 
@@ -1697,9 +1718,9 @@ def _(
     obs_test_orig,
     pd,
     pred_test_orig,
+    reg_obs_all,
     reg_preds_all,
     save_predictions,
-    y_reg_test,
 ):
     _project_root = Path(__file__).parent.parent
     _out_dir = _project_root / "outputs" / "predictions"
@@ -1721,12 +1742,12 @@ def _(
     for _bid in sorted(dates_reg_test_dict.keys()):
         _all_dates.extend(dates_reg_test_dict[_bid])
 
-    # If the dates list matches the test array length, save
+    # Save predictions (already inverse-transformed and clipped to >= 0)
     if len(_all_dates) == len(reg_preds_all):
         save_predictions(
             basin_ids=np.array(basin_ids_test_list),
             dates=np.array(_all_dates),
-            observed=y_reg_test,
+            observed=reg_obs_all,
             predicted=reg_preds_all,
             split=np.array(["test"] * len(reg_preds_all)),
             model_name="lstm_regional",
@@ -1737,14 +1758,14 @@ def _(
         save_predictions(
             basin_ids=np.array(basin_ids_test_list),
             dates=pd.date_range("2011-01-01", periods=len(reg_preds_all), freq="D"),
-            observed=y_reg_test,
+            observed=reg_obs_all,
             predicted=reg_preds_all,
             split=np.array(["test"] * len(reg_preds_all)),
             model_name="lstm_regional",
             output_dir=_out_dir,
         )
 
-    print("\nPredictions saved.  These will be used in NB07 and NB13.")
+    print("\nPredictions saved.  These will be used in NB07 and NB14.")
     return
 
 
