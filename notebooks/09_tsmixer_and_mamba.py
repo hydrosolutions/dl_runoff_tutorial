@@ -243,6 +243,7 @@ def _(Path, np, pd, torch):
     _data_dir = _project_root / "data" / "processed" / "timeseries"
 
     USE_SYNTHETIC = True
+    FOCUS_BASIN = "synthetic"
     df_focus = None
 
     # --- Attempt to load real data -------------------------------------------
@@ -256,9 +257,9 @@ def _(Path, np, pd, torch):
             _df = pd.read_parquet(_pf)
             if DEFAULT_TARGET in _df.columns:
                 df_focus = _df
-                _focus_basin = _pf.stem
+                FOCUS_BASIN = _pf.stem
                 USE_SYNTHETIC = False
-                print(f"Loaded real CAMELS-CH data for basin {_focus_basin}.")
+                print(f"Loaded real CAMELS-CH data for basin {FOCUS_BASIN}.")
     except Exception as _e:
         print(f"Could not load processed data: {_e}")
 
@@ -305,7 +306,7 @@ def _(Path, np, pd, torch):
             "pet": _pet,
             DEFAULT_TARGET: _discharge,
         }, index=_dates)
-        _focus_basin = "synthetic"
+        FOCUS_BASIN = "synthetic"
 
     # ── Temporal split ──────────────────────────────────────────────────────
     _df_train = df_focus.loc[:DEFAULT_TRAIN_END].copy()
@@ -336,9 +337,10 @@ def _(Path, np, pd, torch):
     _df_test = _df_test.dropna()
 
     # ── Create sliding-window sequences ─────────────────────────────────────
-    # Use shorter sequences than NB06 (30 days) to keep training fast for
-    # the three models we train here.
-    SEQ_LENGTH = 30
+    # 90 days captures most hydrological memory (snowmelt, soil moisture,
+    # baseflow recession) while keeping training feasible on CPU.
+    # NB06's LSTM uses 180 days; we use less here because we train 3 models.
+    SEQ_LENGTH = 90
 
     X_train, y_train, _dates_train = create_sequences(
         _df_train, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
@@ -348,12 +350,20 @@ def _(Path, np, pd, torch):
         _df_val, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
         seq_length=SEQ_LENGTH, stride=1,
     )
-    X_test, y_test, _dates_test = create_sequences(
+    X_test, y_test, dates_test = create_sequences(
         _df_test, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
         seq_length=SEQ_LENGTH, stride=1,
     )
 
     N_FEATURES = X_train.shape[2]
+
+    # Convert to PyTorch tensors for the training loops
+    X_train = torch.tensor(X_train, dtype=torch.float32)
+    y_train = torch.tensor(y_train, dtype=torch.float32)
+    X_val = torch.tensor(X_val, dtype=torch.float32)
+    y_val = torch.tensor(y_val, dtype=torch.float32)
+    X_test = torch.tensor(X_test, dtype=torch.float32)
+    y_test = torch.tensor(y_test, dtype=torch.float32)
 
     print(f"\nSequence shapes (samples, seq_len, features):")
     print(f"  Train: {X_train.shape}")
@@ -368,8 +378,8 @@ def _(Path, np, pd, torch):
         X_test,
         X_train,
         X_val,
-        _dates_test,
-        _focus_basin,
+        dates_test,
+        FOCUS_BASIN,
         target_normalizer,
         y_test,
         y_train,
@@ -1261,8 +1271,8 @@ def _(mo):
 @app.cell
 def _(
     Path,
-    _dates_test,
-    _focus_basin,
+    dates_test,
+    FOCUS_BASIN,
     mamba_pred,
     mamba_true,
     np,
@@ -1283,8 +1293,8 @@ def _(
 
     # TSMixer predictions
     _tsmixer_df = pd.DataFrame({
-        "basin_id": [_focus_basin] * _n_test,
-        "date": _dates_test[:_n_test],
+        "basin_id": [FOCUS_BASIN] * _n_test,
+        "date": dates_test[:_n_test],
         "observed": tsmixer_true,
         "predicted": tsmixer_pred,
         "split": ["test"] * _n_test,
@@ -1295,8 +1305,8 @@ def _(
 
     # SSM predictions
     _ssm_df = pd.DataFrame({
-        "basin_id": [_focus_basin] * _n_test,
-        "date": _dates_test[:_n_test],
+        "basin_id": [FOCUS_BASIN] * _n_test,
+        "date": dates_test[:_n_test],
         "observed": ssm_true,
         "predicted": ssm_pred,
         "split": ["test"] * _n_test,
@@ -1307,8 +1317,8 @@ def _(
 
     # Mamba predictions
     _mamba_df = pd.DataFrame({
-        "basin_id": [_focus_basin] * _n_test,
-        "date": _dates_test[:_n_test],
+        "basin_id": [FOCUS_BASIN] * _n_test,
+        "date": dates_test[:_n_test],
         "observed": mamba_true,
         "predicted": mamba_pred,
         "split": ["test"] * _n_test,
