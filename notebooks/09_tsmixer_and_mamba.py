@@ -225,110 +225,152 @@ def _(mo):
 
 
 @app.cell
-def _(np, torch):
+def _(Path, np, pd, torch):
     from src.models import TSMixerModel
-
-    # -----------------------------------------------------------------------
-    # Generate synthetic rainfall-runoff data for training
-    # -----------------------------------------------------------------------
-    # We create a dataset where runoff depends on:
-    #   - Recent precipitation (sum over last few days)
-    #   - Temperature (affects ET and snowmelt)
-    #   - A non-linear saturation effect
-    #
-    # This is our SYNTHETIC DATA FALLBACK: if real CAMELS-CH data is not
-    # available, we can still demonstrate every architecture.
-    # -----------------------------------------------------------------------
-
-    def generate_synthetic_hydro_data(
-        n_days: int = 3000,
-        seq_length: int = 30,
-        seed: int = 42,
-    ) -> tuple:
-        """
-        Generate synthetic forcing (precip, temp) and runoff sequences.
-
-        Returns:
-            X_train, y_train, X_val, y_val, X_test, y_test
-            Each X has shape (n_samples, seq_length, 2) -- 2 features.
-            Each y has shape (n_samples,).
-        """
-        rng = np.random.RandomState(seed)
-
-        # Daily precipitation (mm) -- gamma-distributed with many dry days
-        precip = rng.gamma(shape=0.5, scale=5.0, size=n_days)
-        precip[precip < 0.5] = 0.0  # threshold small values to zero
-
-        # Daily temperature (C) -- seasonal cycle + noise
-        day_of_year = np.arange(n_days) % 365
-        temp = 10 + 12 * np.sin(2 * np.pi * (day_of_year - 90) / 365) + rng.normal(0, 2, n_days)
-
-        # Simple conceptual runoff model:
-        #   Storage S updated daily: S += precip - ET - Q
-        #   ET = max(0, 0.5 * temp / 20)
-        #   Q = k * S^alpha  (non-linear release)
-        S = 50.0  # initial storage (mm)
-        runoff = np.zeros(n_days)
-        for t in range(n_days):
-            et = max(0.0, 0.5 * temp[t] / 20.0)
-            S = max(0.0, S + precip[t] - et)
-            Q = 0.05 * S ** 1.5 / (S + 50)  # non-linear release
-            Q = min(Q, S)  # cannot exceed storage
-            S -= Q
-            runoff[t] = Q + 0.01 * precip[t]  # quick runoff component
-
-        # Normalize for neural network training
-        precip_norm = (precip - precip.mean()) / (precip.std() + 1e-8)
-        temp_norm = (temp - temp.mean()) / (temp.std() + 1e-8)
-        runoff_mean, runoff_std = runoff.mean(), runoff.std() + 1e-8
-        runoff_norm = (runoff - runoff_mean) / runoff_std
-
-        # Create sliding-window sequences
-        features = np.stack([precip_norm, temp_norm], axis=-1)  # (n_days, 2)
-        X_list, y_list = [], []
-        for i in range(len(features) - seq_length):
-            X_list.append(features[i : i + seq_length])
-            y_list.append(runoff_norm[i + seq_length - 1])
-
-        X_all = np.array(X_list, dtype=np.float32)
-        y_all = np.array(y_list, dtype=np.float32)
-
-        # Split: 60% train, 20% val, 20% test (temporal)
-        n = len(X_all)
-        n_train = int(0.6 * n)
-        n_val = int(0.2 * n)
-
-        X_train = torch.tensor(X_all[:n_train])
-        y_train = torch.tensor(y_all[:n_train])
-        X_val = torch.tensor(X_all[n_train : n_train + n_val])
-        y_val = torch.tensor(y_all[n_train : n_train + n_val])
-        X_test = torch.tensor(X_all[n_train + n_val :])
-        y_test = torch.tensor(y_all[n_train + n_val :])
-
-        stats = {"runoff_mean": runoff_mean, "runoff_std": runoff_std}
-
-        return X_train, y_train, X_val, y_val, X_test, y_test, stats
-
-    SEQ_LENGTH = 30
-    N_FEATURES = 2  # precip, temp
-
-    X_train, y_train, X_val, y_val, X_test, y_test, norm_stats = (
-        generate_synthetic_hydro_data(n_days=3000, seq_length=SEQ_LENGTH, seed=42)
+    from src.data_loader import (
+        DEFAULT_FORCING_VARS,
+        DEFAULT_TARGET,
+        DEFAULT_TRAIN_END,
+        DEFAULT_VAL_END,
+        Normalizer,
+        create_sequences,
     )
 
-    print(f"Training samples:   {len(X_train)}")
-    print(f"Validation samples: {len(X_val)}")
-    print(f"Test samples:       {len(X_test)}")
-    print(f"Sequence shape:     {X_train.shape}  (samples, time steps, features)")
+    # -----------------------------------------------------------------------
+    # Load real CAMELS-CH data OR fall back to synthetic
+    # -----------------------------------------------------------------------
+    _project_root = Path(__file__).parent.parent
+    _data_dir = _project_root / "data" / "processed" / "timeseries"
+
+    USE_SYNTHETIC = True
+    df_focus = None
+
+    # --- Attempt to load real data -------------------------------------------
+    try:
+        _parquet_files = sorted(_data_dir.glob("*.parquet"))
+        if _parquet_files:
+            # Prefer basin 2034 for consistency with NB04/05/06
+            _target_basin = "2034"
+            _found = [f for f in _parquet_files if f.stem == _target_basin]
+            _pf = _found[0] if _found else _parquet_files[0]
+            _df = pd.read_parquet(_pf)
+            if DEFAULT_TARGET in _df.columns:
+                df_focus = _df
+                _focus_basin = _pf.stem
+                USE_SYNTHETIC = False
+                print(f"Loaded real CAMELS-CH data for basin {_focus_basin}.")
+    except Exception as _e:
+        print(f"Could not load processed data: {_e}")
+
+    # --- Synthetic fallback --------------------------------------------------
+    if USE_SYNTHETIC:
+        print("No processed data found -- generating synthetic hydrology dataset.")
+        print("(Run NB03 first to use real CAMELS-CH data.)\n")
+
+        _rng = np.random.RandomState(42)
+        _n_days = 10_000  # ~27 years
+        _dates = pd.date_range("1990-01-01", periods=_n_days, freq="D")
+        _doy = np.arange(_n_days) % 365
+
+        # Forcing variables
+        _temp_mean = 10 + 12 * np.sin(2 * np.pi * (_doy - 100) / 365) + _rng.normal(0, 2, _n_days)
+        _temp_min = _temp_mean - 3 - _rng.exponential(1, _n_days)
+        _temp_max = _temp_mean + 3 + _rng.exponential(1, _n_days)
+        _precip_scale = 4 + 2 * np.sin(2 * np.pi * (_doy - 200) / 365)
+        _precip = _rng.exponential(_precip_scale, _n_days)
+        _precip[_rng.random(_n_days) < 0.5] = 0.0
+        _pet = np.maximum(0, 2 + 3 * np.sin(2 * np.pi * (_doy - 80) / 365) + _rng.normal(0, 0.3, _n_days))
+
+        # Two-bucket rainfall-runoff model
+        _S_fast, _S_slow = 0.0, 10.0
+        _discharge = np.zeros(_n_days)
+        for _t in range(1, _n_days):
+            _et = max(0.0, 0.15 * (_temp_mean[_t] / 20.0)) * min(_S_slow / 20.0, 1.0)
+            _p = _precip[_t]
+            _sat = min(_S_slow / 100.0, 1.0)
+            _S_fast = max(0.0, _S_fast + _p * (0.3 + 0.5 * _sat))
+            _S_slow = max(0.0, _S_slow + _p * (1.0 - 0.3 - 0.5 * _sat) - _et)
+            _qf = 0.3 * _S_fast
+            _qs = 0.02 * _S_slow
+            _S_fast -= _qf
+            _S_slow -= _qs
+            _discharge[_t] = _qf + _qs
+        _discharge = np.maximum(_discharge, 0.0)
+
+        df_focus = pd.DataFrame({
+            "precipitation": _precip,
+            "temperature_mean": _temp_mean,
+            "temperature_min": _temp_min,
+            "temperature_max": _temp_max,
+            "pet": _pet,
+            DEFAULT_TARGET: _discharge,
+        }, index=_dates)
+        _focus_basin = "synthetic"
+
+    # ── Temporal split ──────────────────────────────────────────────────────
+    _df_train = df_focus.loc[:DEFAULT_TRAIN_END].copy()
+    _df_val = df_focus.loc[DEFAULT_TRAIN_END:DEFAULT_VAL_END].iloc[1:].copy()
+    _df_test = df_focus.loc[DEFAULT_VAL_END:].iloc[1:].copy()
+
+    print(f"Train: {len(_df_train):,} days  ({_df_train.index.min().date()} to {_df_train.index.max().date()})")
+    print(f"Val:   {len(_df_val):,} days  ({_df_val.index.min().date()} to {_df_val.index.max().date()})")
+    print(f"Test:  {len(_df_test):,} days  ({_df_test.index.min().date()} to {_df_test.index.max().date()})")
+
+    # ── Normalisation (fit on training data only) ───────────────────────────
+    _forcing_cols = [c for c in DEFAULT_FORCING_VARS if c in df_focus.columns]
+
+    _feat_norm = Normalizer(method="zscore")
+    _feat_norm.fit(_df_train[_forcing_cols].values)
+
+    target_normalizer = Normalizer(method="log_zscore")
+    target_normalizer.fit(_df_train[[DEFAULT_TARGET]].values)
+
+    for _df in [_df_train, _df_val, _df_test]:
+        _df[_forcing_cols] = _feat_norm.transform(_df[_forcing_cols].values)
+        _df[DEFAULT_TARGET] = target_normalizer.transform(
+            _df[[DEFAULT_TARGET]].values
+        ).ravel()
+
+    _df_train = _df_train.dropna()
+    _df_val = _df_val.dropna()
+    _df_test = _df_test.dropna()
+
+    # ── Create sliding-window sequences ─────────────────────────────────────
+    # Use shorter sequences than NB06 (30 days) to keep training fast for
+    # the three models we train here.
+    SEQ_LENGTH = 30
+
+    X_train, y_train, _dates_train = create_sequences(
+        _df_train, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
+        seq_length=SEQ_LENGTH, stride=1,
+    )
+    X_val, y_val, _dates_val = create_sequences(
+        _df_val, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
+        seq_length=SEQ_LENGTH, stride=1,
+    )
+    X_test, y_test, _dates_test = create_sequences(
+        _df_test, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
+        seq_length=SEQ_LENGTH, stride=1,
+    )
+
+    N_FEATURES = X_train.shape[2]
+
+    print(f"\nSequence shapes (samples, seq_len, features):")
+    print(f"  Train: {X_train.shape}")
+    print(f"  Val:   {X_val.shape}")
+    print(f"  Test:  {X_test.shape}")
+    print(f"Features: {_forcing_cols}")
     return (
         N_FEATURES,
         SEQ_LENGTH,
         TSMixerModel,
+        USE_SYNTHETIC,
         X_test,
         X_train,
         X_val,
-        generate_synthetic_hydro_data,
-        norm_stats,
+        _dates_test,
+        _focus_basin,
+        target_normalizer,
         y_test,
         y_train,
         y_val,
@@ -347,6 +389,7 @@ def _(
     nn,
     np,
     plt,
+    target_normalizer,
     torch,
     y_test,
     y_train,
@@ -360,7 +403,7 @@ def _(
         seq_length=SEQ_LENGTH,
         n_features=N_FEATURES,
         n_blocks=2,
-        hidden_dim=32,
+        hidden_dim=64,
         dropout=0.1,
         output_size=1,
     ).to(device)
@@ -374,7 +417,7 @@ def _(
     _optimizer = torch.optim.Adam(tsmixer.parameters(), lr=1e-3)
     _loss_fn = nn.MSELoss()
     _batch_size = 64
-    _n_epochs = 40
+    _n_epochs = 100
 
     # Simple training loop (no DataLoader for clarity)
     _train_losses = []
@@ -410,8 +453,16 @@ def _(
     # Evaluate on test set
     tsmixer.eval()
     with torch.no_grad():
-        tsmixer_pred = tsmixer(X_test.to(device)).squeeze(-1).cpu().numpy()
-    tsmixer_true = y_test.numpy()
+        _tsmixer_pred_norm = tsmixer(X_test.to(device)).squeeze(-1).cpu().numpy()
+    _tsmixer_true_norm = y_test.numpy()
+
+    # Inverse-transform back to original discharge units
+    tsmixer_pred = np.maximum(
+        target_normalizer.inverse_transform(_tsmixer_pred_norm.reshape(-1, 1)).ravel(), 0.0
+    )
+    tsmixer_true = target_normalizer.inverse_transform(
+        _tsmixer_true_norm.reshape(-1, 1)
+    ).ravel()
 
     from src.metrics import nse as _nse_fn, rmse as _rmse_fn
 
@@ -433,7 +484,7 @@ def _(
     _axes[1].plot(_t, tsmixer_true[:200], label="Observed", alpha=0.8)
     _axes[1].plot(_t, tsmixer_pred[:200], label="TSMixer", alpha=0.8)
     _axes[1].set_xlabel("Time step")
-    _axes[1].set_ylabel("Normalised runoff")
+    _axes[1].set_ylabel("Runoff (mm/d)")
     _axes[1].set_title(f"TSMixer Test Predictions  (NSE={tsmixer_nse:.3f}, RMSE={tsmixer_rmse:.4f})")
     _axes[1].legend()
     _axes[1].grid(True, alpha=0.3)
@@ -695,6 +746,7 @@ def _(
     nn,
     np,
     plt,
+    target_normalizer,
     torch,
     y_test,
     y_train,
@@ -703,7 +755,7 @@ def _(
     from src.models import SimpleSSMForecaster
 
     # -----------------------------------------------------------------------
-    # Train SSM on the synthetic runoff data
+    # Train SSM on the runoff data
     # -----------------------------------------------------------------------
 
     ssm_model = SimpleSSMForecaster(
@@ -719,7 +771,7 @@ def _(
     _optimizer = torch.optim.Adam(ssm_model.parameters(), lr=1e-3)
     _loss_fn = nn.MSELoss()
     _batch_size = 64
-    _n_epochs = 40
+    _n_epochs = 100
 
     _train_losses = []
     _val_losses = []
@@ -753,8 +805,16 @@ def _(
     # Evaluate
     ssm_model.eval()
     with torch.no_grad():
-        ssm_pred = ssm_model(X_test.to(device)).squeeze(-1).cpu().numpy()
-    ssm_true = y_test.numpy()
+        _ssm_pred_norm = ssm_model(X_test.to(device)).squeeze(-1).cpu().numpy()
+    _ssm_true_norm = y_test.numpy()
+
+    # Inverse-transform back to original discharge units
+    ssm_pred = np.maximum(
+        target_normalizer.inverse_transform(_ssm_pred_norm.reshape(-1, 1)).ravel(), 0.0
+    )
+    ssm_true = target_normalizer.inverse_transform(
+        _ssm_true_norm.reshape(-1, 1)
+    ).ravel()
 
     from src.metrics import nse as _nse, rmse as _rmse
 
@@ -776,7 +836,7 @@ def _(
     _axes[1].plot(_t, ssm_true[:200], label="Observed", alpha=0.8)
     _axes[1].plot(_t, ssm_pred[:200], label="SSM", alpha=0.8)
     _axes[1].set_xlabel("Time step")
-    _axes[1].set_ylabel("Normalised runoff")
+    _axes[1].set_ylabel("Runoff (mm/d)")
     _axes[1].set_title(f"SSM Test Predictions  (NSE={ssm_nse:.3f}, RMSE={ssm_rmse:.4f})")
     _axes[1].legend()
     _axes[1].grid(True, alpha=0.3)
@@ -836,68 +896,161 @@ def _(mo):
 
     These are all **state-dependent dynamics** -- exactly what Mamba models.
 
-    ### Hardware requirements
+    ### Hardware note
 
-    The full Mamba implementation (`mamba-ssm` package) requires **CUDA**
-    for its custom selective scan kernel.  Let us try to import it, and
-    fall back to our SimpleSSM if unavailable.
+    The official Mamba package (`mamba-ssm`) requires **CUDA** for its
+    custom selective scan kernel.  However, the core algorithm is just a
+    recurrence -- it can be implemented in **pure PyTorch** and run on
+    any device (CPU, MPS, CUDA).
+
+    We provide a `MambaForecaster` in `src/models.py` that implements the
+    full Mamba architecture (input-dependent B, C, causal convolution,
+    gated output) without any CUDA dependency.  It is slower than the
+    optimised kernel on GPU, but **identical in behaviour** and perfect
+    for learning and prototyping.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Pure-PyTorch Mamba: what is in the box?
+
+    Our `MambaForecaster` (in `src/models.py`) implements the full Mamba
+    block as described by Gu & Dao (2023):
+
+    | Component | What it does |
+    |-----------|-------------|
+    | **Input projection** | Projects d_model to 2 x d_inner (x-path + gate z) |
+    | **Causal Conv1d** | Short-range temporal smoothing on the x-path |
+    | **Input-dependent B, C** | Computed from the input at each time step |
+    | **Selective scan** | Discretised SSM recurrence with input-dependent dynamics |
+    | **D skip connection** | Direct input-to-output residual |
+    | **SiLU gating** | z-path gates the SSM output |
+    | **Output projection + residual** | Back to d_model dimension |
+
+    Compared to our `SimpleSSM`:
+
+    | Aspect | SimpleSSM | MambaForecaster |
+    |--------|-----------|----------------|
+    | State equation | $x_{k+1} = \bar{A} x_k + \bar{B} u_k$ | Same, but $B_k, C_k$ depend on $u_k$ |
+    | Gating | None | SiLU gate (like LSTM forget gate) |
+    | Convolution | None | Causal Conv1d for local patterns |
+    | Hardware | CPU / MPS / CUDA | CPU / MPS / CUDA |
+    | Selectivity | Fixed dynamics | **Input-dependent dynamics** |
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Training the pure-PyTorch Mamba
+
+    Let us train a `MambaForecaster` on the same synthetic data and
+    compare it with TSMixer and SimpleSSM.
     """)
     return
 
 
 @app.cell
-def _():
-    # -----------------------------------------------------------------------
-    # Try to import the full Mamba implementation (CUDA required)
-    # -----------------------------------------------------------------------
-    MAMBA_AVAILABLE = False
-    try:
-        from mamba_ssm import Mamba
-        MAMBA_AVAILABLE = True
-        print("mamba-ssm is available. Full Mamba model will be used.")
-    except ImportError:
-        print("mamba-ssm is NOT available (requires CUDA).")
-        print("This is expected on CPU-only machines and macOS.")
-        print()
-        print("Our SimpleSSM captures the core SSM idea -- the main difference")
-        print("is that Mamba adds input-dependent (selective) state transitions.")
-        print("For understanding the concept, SimpleSSM is sufficient.")
-    except Exception as _e:
-        print(f"Error importing mamba-ssm: {_e}")
-        print("Falling back to SimpleSSM.")
-    return (MAMBA_AVAILABLE,)
+def _(
+    N_FEATURES,
+    X_test,
+    X_train,
+    X_val,
+    device,
+    nn,
+    np,
+    plt,
+    target_normalizer,
+    torch,
+    y_test,
+    y_train,
+    y_val,
+):
+    from src.models import MambaForecaster
 
+    mamba_model = MambaForecaster(
+        input_size=N_FEATURES,
+        d_model=32,
+        d_state=16,
+        n_layers=2,
+        output_size=1,
+    ).to(device)
 
-@app.cell(hide_code=True)
-def _(MAMBA_AVAILABLE, mo):
-    if MAMBA_AVAILABLE:
-        mo.md(r"""
-        ### Mamba is available -- training full model
+    mamba_n_params = sum(p.numel() for p in mamba_model.parameters())
+    print(f"MambaForecaster parameters: {mamba_n_params:,}")
+    print(mamba_model)
 
-        Since you have CUDA and `mamba-ssm` installed, we can train the full
-        Mamba architecture with selective state transitions.
-        """)
-    else:
-        mo.md(r"""
-        ### Mamba not available -- using SimpleSSM as stand-in
+    _optimizer = torch.optim.Adam(mamba_model.parameters(), lr=1e-3)
+    _loss_fn = nn.MSELoss()
+    _batch_size = 64
+    _n_epochs = 100
 
-        Since `mamba-ssm` requires CUDA, we use our `SimpleSSM` from
-        `src/models.py` as the SSM representative.  The core concepts are
-        identical:
+    _train_losses = []
+    _val_losses = []
 
-        | Aspect | SimpleSSM (ours) | Mamba (full) |
-        |--------|-----------------|--------------|
-        | State equation | $x_{k+1} = \bar{A} x_k + \bar{B} u_k$ | Same, but $A_k, B_k$ depend on $u_k$ |
-        | Complexity | $O(n \cdot d^2)$ | $O(n \cdot d)$ via selective scan |
-        | Hardware | CPU or GPU | CUDA only |
-        | Selectivity | Fixed dynamics | Input-dependent dynamics |
-        | Key insight | SSM = discretised ODE | SSM = discretised ODE with gating |
+    for _epoch in range(_n_epochs):
+        mamba_model.train()
+        _epoch_loss = 0.0
+        _n_batches = 0
+        for _i in range(0, len(X_train), _batch_size):
+            _xb = X_train[_i : _i + _batch_size].to(device)
+            _yb = y_train[_i : _i + _batch_size].to(device)
+            _pred = mamba_model(_xb).squeeze(-1)
+            _loss = _loss_fn(_pred, _yb)
+            _optimizer.zero_grad()
+            _loss.backward()
+            torch.nn.utils.clip_grad_norm_(mamba_model.parameters(), 1.0)
+            _optimizer.step()
+            _epoch_loss += _loss.item()
+            _n_batches += 1
+        _train_losses.append(_epoch_loss / _n_batches)
 
-        The pedagogical takeaway is the same: **SSMs are differential
-        equations learned from data, and that is exactly what hydrology
-        has been doing with conceptual models for decades.**
-        """)
-    return
+        mamba_model.eval()
+        with torch.no_grad():
+            _vp = mamba_model(X_val.to(device)).squeeze(-1)
+            _vl = _loss_fn(_vp, y_val.to(device)).item()
+        _val_losses.append(_vl)
+
+        if (_epoch + 1) % 20 == 0 or _epoch == 0:
+            print(f"  Epoch {_epoch + 1:3d}/{_n_epochs}  train={_train_losses[-1]:.4f}  val={_vl:.4f}")
+
+    # Evaluate on test set
+    mamba_model.eval()
+    with torch.no_grad():
+        _mamba_pred_norm = mamba_model(X_test.to(device)).squeeze(-1).cpu().numpy()
+    _mamba_true_norm = y_test.numpy()
+
+    # Inverse-transform back to original discharge units
+    mamba_pred = np.maximum(
+        target_normalizer.inverse_transform(_mamba_pred_norm.reshape(-1, 1)).ravel(), 0.0
+    )
+    mamba_true = target_normalizer.inverse_transform(
+        _mamba_true_norm.reshape(-1, 1)
+    ).ravel()
+
+    from src.metrics import nse as _nse, rmse as _rmse
+
+    mamba_nse = _nse(mamba_true, mamba_pred)
+    mamba_rmse = _rmse(mamba_true, mamba_pred)
+    print(f"\nMamba test NSE:  {mamba_nse:.4f}")
+    print(f"Mamba test RMSE: {mamba_rmse:.4f}")
+
+    # Plot learning curves
+    _fig, _ax = plt.subplots(figsize=(8, 4))
+    _ax.plot(_train_losses, label="Train", alpha=0.7)
+    _ax.plot(_val_losses, label="Validation", alpha=0.7)
+    _ax.set_xlabel("Epoch")
+    _ax.set_ylabel("MSE Loss")
+    _ax.set_title("MambaForecaster Training Progress")
+    _ax.legend()
+    _ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+    return mamba_model, mamba_n_params, mamba_nse, mamba_pred, mamba_rmse, mamba_true
 
 
 @app.cell(hide_code=True)
@@ -908,8 +1061,8 @@ def _(mo):
     ## 6. Comparison: All Models So Far
 
     Let us compare every model we have trained in this notebook on the
-    synthetic test set.  If predictions from earlier notebooks are
-    available (in `outputs/predictions/`), we include those too.
+    test set.  If predictions from earlier notebooks are available
+    (in `outputs/predictions/`), we include those too.
     """)
     return
 
@@ -917,6 +1070,11 @@ def _(mo):
 @app.cell
 def _(
     Path,
+    mamba_n_params,
+    mamba_nse,
+    mamba_pred,
+    mamba_rmse,
+    mamba_true,
     np,
     pd,
     plt,
@@ -945,6 +1103,11 @@ def _(
             "NSE": ssm_nse,
             "RMSE": ssm_rmse,
             "Parameters": ssm_n_params,
+        },
+        "Mamba": {
+            "NSE": mamba_nse,
+            "RMSE": mamba_rmse,
+            "Parameters": mamba_n_params,
         },
     }
 
@@ -993,24 +1156,31 @@ def _(
         print("That is fine -- train those notebooks to see them appear here.")
 
     # Visualisation: overlay predictions on test set
-    _fig, _axes = plt.subplots(2, 1, figsize=(14, 8), sharex=True)
+    _fig, _axes = plt.subplots(3, 1, figsize=(14, 10), sharex=True)
 
     _t = np.arange(min(300, len(tsmixer_true)))
 
     _axes[0].plot(_t, tsmixer_true[:len(_t)], "k-", label="Observed", alpha=0.6)
     _axes[0].plot(_t, tsmixer_pred[:len(_t)], label=f"TSMixer (NSE={tsmixer_nse:.3f})", alpha=0.8)
-    _axes[0].set_ylabel("Normalised runoff")
+    _axes[0].set_ylabel("Runoff (mm/d)")
     _axes[0].set_title("TSMixer vs Observed")
     _axes[0].legend()
     _axes[0].grid(True, alpha=0.3)
 
     _axes[1].plot(_t, ssm_true[:len(_t)], "k-", label="Observed", alpha=0.6)
     _axes[1].plot(_t, ssm_pred[:len(_t)], label=f"SimpleSSM (NSE={ssm_nse:.3f})", alpha=0.8)
-    _axes[1].set_xlabel("Time step")
-    _axes[1].set_ylabel("Normalised runoff")
+    _axes[1].set_ylabel("Runoff (mm/d)")
     _axes[1].set_title("SimpleSSM vs Observed")
     _axes[1].legend()
     _axes[1].grid(True, alpha=0.3)
+
+    _axes[2].plot(_t, mamba_true[:len(_t)], "k-", label="Observed", alpha=0.6)
+    _axes[2].plot(_t, mamba_pred[:len(_t)], label=f"Mamba (NSE={mamba_nse:.3f})", alpha=0.8)
+    _axes[2].set_xlabel("Time step")
+    _axes[2].set_ylabel("Runoff (mm/d)")
+    _axes[2].set_title("Mamba (pure-PyTorch) vs Observed")
+    _axes[2].legend()
+    _axes[2].grid(True, alpha=0.3)
 
     plt.tight_layout()
     plt.show()
@@ -1091,6 +1261,10 @@ def _(mo):
 @app.cell
 def _(
     Path,
+    _dates_test,
+    _focus_basin,
+    mamba_pred,
+    mamba_true,
     np,
     pd,
     ssm_pred,
@@ -1099,7 +1273,7 @@ def _(
     tsmixer_true,
 ):
     # -----------------------------------------------------------------------
-    # Save TSMixer and SSM predictions
+    # Save TSMixer, SSM, and Mamba predictions
     # -----------------------------------------------------------------------
 
     _output_dir = Path(__file__).parent.parent / "outputs" / "predictions"
@@ -1109,8 +1283,8 @@ def _(
 
     # TSMixer predictions
     _tsmixer_df = pd.DataFrame({
-        "basin_id": ["synthetic"] * _n_test,
-        "date": pd.date_range("2020-01-01", periods=_n_test, freq="D"),
+        "basin_id": [_focus_basin] * _n_test,
+        "date": _dates_test[:_n_test],
         "observed": tsmixer_true,
         "predicted": tsmixer_pred,
         "split": ["test"] * _n_test,
@@ -1121,8 +1295,8 @@ def _(
 
     # SSM predictions
     _ssm_df = pd.DataFrame({
-        "basin_id": ["synthetic"] * _n_test,
-        "date": pd.date_range("2020-01-01", periods=_n_test, freq="D"),
+        "basin_id": [_focus_basin] * _n_test,
+        "date": _dates_test[:_n_test],
         "observed": ssm_true,
         "predicted": ssm_pred,
         "split": ["test"] * _n_test,
@@ -1130,6 +1304,18 @@ def _(
     _ssm_path = _output_dir / "ssm.parquet"
     _ssm_df.to_parquet(_ssm_path, index=False)
     print(f"SSM predictions saved to {_ssm_path}")
+
+    # Mamba predictions
+    _mamba_df = pd.DataFrame({
+        "basin_id": [_focus_basin] * _n_test,
+        "date": _dates_test[:_n_test],
+        "observed": mamba_true,
+        "predicted": mamba_pred,
+        "split": ["test"] * _n_test,
+    })
+    _mamba_path = _output_dir / "mamba.parquet"
+    _mamba_df.to_parquet(_mamba_path, index=False)
+    print(f"Mamba predictions saved to {_mamba_path}")
 
     # List all available predictions
     _available = sorted(f.stem for f in _output_dir.glob("*.parquet"))

@@ -107,14 +107,14 @@ def _():
         HAS_PF = True
         print(f"pytorch-forecasting {pytorch_forecasting.__version__} -- available")
     except ImportError:
-        print("pytorch-forecasting -- NOT installed (TFT section will use synthetic demo)")
+        print("pytorch-forecasting -- NOT installed (TFT section will use a pure-PyTorch attention model)")
 
     try:
         import darts
         HAS_DARTS = True
         print(f"darts {darts.__version__} -- available")
     except ImportError:
-        print("darts -- NOT installed (TiDE section will use synthetic demo)")
+        print("darts -- NOT installed (TiDE section will use a pure-PyTorch MLP encoder-decoder)")
 
     # Device
     if torch.cuda.is_available():
@@ -335,18 +335,11 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 3. Synthetic Data Generation
+    ## 3. Data Loading (with Synthetic Fallback)
 
-    Before training models, we need data.  If you have already run Notebooks
-    03-05 and have processed CAMELS-CH data, we will load it.  Otherwise, we
-    generate a realistic synthetic hydrological time series so this notebook
-    is fully self-contained.
-
-    The synthetic generator mimics:
-    - Seasonal precipitation and temperature patterns
-    - A simple non-linear rainfall-runoff relationship with memory (like a
-      leaky bucket)
-    - Noise to represent measurement error and unmodelled processes
+    We try to load real CAMELS-CH data prepared in Notebook 03.  If that is
+    not available, we generate a realistic synthetic hydrological time series
+    so this notebook is fully self-contained.
     """)
     return
 
@@ -431,34 +424,42 @@ def _(np, pd, Path):
         return df
 
     # -------------------------------------------------------------------------
-    # Try to load real data; fall back to synthetic
+    # Try to load real CAMELS-CH data; fall back to synthetic
     # -------------------------------------------------------------------------
     _project_root = Path(__file__).parent.parent
-    _processed_path = _project_root / "data" / "processed"
-    _real_data_files = list(_processed_path.glob("*.parquet")) if _processed_path.exists() else []
+    _data_dir = _project_root / "data" / "processed" / "timeseries"
 
     USING_SYNTHETIC = True
-    if _real_data_files:
-        try:
-            hydro_df = pd.read_parquet(_real_data_files[0])
-            if "discharge_spec" in hydro_df.columns and len(hydro_df) > 365:
+    FOCUS_BASIN = "synth_001"
+    hydro_df = None
+
+    try:
+        _parquet_files = sorted(_data_dir.glob("*.parquet")) if _data_dir.exists() else []
+        if _parquet_files:
+            # Prefer basin 2034 for consistency with NB04/05/06/09
+            _target = "2034"
+            _found = [f for f in _parquet_files if f.stem == _target]
+            _pf = _found[0] if _found else _parquet_files[0]
+            _df = pd.read_parquet(_pf)
+            if "discharge_spec" in _df.columns and len(_df) > 365:
+                hydro_df = _df
+                FOCUS_BASIN = _pf.stem
                 USING_SYNTHETIC = False
-                print(f"Loaded real data from {_real_data_files[0].name}")
+                print(f"Loaded real CAMELS-CH data for basin {FOCUS_BASIN}.")
                 print(f"  Shape: {hydro_df.shape}")
-            else:
-                hydro_df = generate_synthetic_hydro_data(n_years=10)
-        except Exception:
-            hydro_df = generate_synthetic_hydro_data(n_years=10)
-    else:
-        hydro_df = generate_synthetic_hydro_data(n_years=10)
+    except Exception as _e:
+        print(f"Could not load processed data: {_e}")
 
     if USING_SYNTHETIC:
-        print("Using SYNTHETIC hydrological data (previous notebooks not run).")
+        hydro_df = generate_synthetic_hydro_data(n_years=30)
+        print("Using SYNTHETIC hydrological data (run NB03 first for real data).")
         print("This is fine -- the notebook is self-contained.")
+
     print(f"\nDataset shape: {hydro_df.shape}")
     print(f"Date range: {hydro_df.index.min()} to {hydro_df.index.max()}")
     hydro_df.head()
     return (
+        FOCUS_BASIN,
         USING_SYNTHETIC,
         generate_synthetic_hydro_data,
         hydro_df,
@@ -506,13 +507,10 @@ def _(mo):
     mo.md(r"""
     ### Train / Validation / Test Split
 
-    We follow the standard temporal split used throughout this tutorial:
-    - **Train**: everything before 2003
-    - **Validation**: 2003 -- 2004
-    - **Test**: 2004 onwards
-
-    (Dates adjusted for the 10-year synthetic dataset; real CAMELS-CH data
-    uses the splits defined in NB03.)
+    We use the same standard temporal split as the rest of the tutorial:
+    - **Train**: up to 2005-12-31
+    - **Validation**: 2006-01-01 to 2010-12-31
+    - **Test**: 2011-01-01 onwards
     """)
     return
 
@@ -520,10 +518,10 @@ def _(mo):
 @app.cell
 def _(hydro_df, pd):
     # -------------------------------------------------------------------------
-    # Temporal split
+    # Temporal split (same dates as NB06/09/11)
     # -------------------------------------------------------------------------
-    _train_end = pd.Timestamp("2001-12-31")
-    _val_end = pd.Timestamp("2003-06-30")
+    _train_end = pd.Timestamp("2005-12-31")
+    _val_end = pd.Timestamp("2010-12-31")
 
     train_df = hydro_df.loc[:_train_end].copy()
     val_df = hydro_df.loc[_train_end:_val_end].iloc[1:].copy()
@@ -1677,7 +1675,7 @@ def _(mo):
 
 
 @app.cell
-def _(np, save_predictions, tft_predictions, tide_predictions, Path):
+def _(FOCUS_BASIN, np, save_predictions, tft_predictions, tide_predictions, Path):
     _project_root = Path(__file__).parent.parent
     _output_dir = _project_root / "outputs" / "predictions"
 
@@ -1687,7 +1685,7 @@ def _(np, save_predictions, tft_predictions, tide_predictions, Path):
     _tft_pred = tft_predictions["predicted"].values
 
     save_predictions(
-        basin_ids=np.full(len(_tft_dates), "synth_001"),
+        basin_ids=np.full(len(_tft_dates), FOCUS_BASIN),
         dates=_tft_dates,
         observed=_tft_obs,
         predicted=_tft_pred,
@@ -1702,7 +1700,7 @@ def _(np, save_predictions, tft_predictions, tide_predictions, Path):
     _tide_pred = tide_predictions["predicted"].values
 
     save_predictions(
-        basin_ids=np.full(len(_tide_dates), "synth_001"),
+        basin_ids=np.full(len(_tide_dates), FOCUS_BASIN),
         dates=_tide_dates,
         observed=_tide_obs,
         predicted=_tide_pred,
