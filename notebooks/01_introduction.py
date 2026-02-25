@@ -231,29 +231,42 @@ def _(mo):
 
     ## 5. Tutorial Roadmap
 
-    Here's what we'll build together:
+    Here's what we'll build together. Time estimates assume you read the explanations
+    and experiment with the code. Notebooks marked *(optional)* can be skipped without
+    breaking the tutorial flow.
+
+    **Core path: ~13 hours | Full tutorial: ~18 hours**
 
     ### Phase 1: Foundations (You are here)
-    - **Notebook 01** (this one): Introduction and motivation
-    - **Notebook 02**: Connecting DL to traditional methods (deeper dive)
-    - **Notebook 03**: Data preparation with CAMELS-CH
+    | Notebook | Topic | Time |
+    |----------|-------|------|
+    | **01** (this one) | Introduction and motivation | 30 min |
+    | **02** | From regression to neural networks | 1.5 hrs |
+    | **03** | Data preparation with CAMELS-CH | 1.5 hrs |
 
     ### Phase 2: Baselines
-    - **Notebook 04**: Conceptual model baseline (HBV-Light)
-    - **Notebook 05**: Machine learning baseline (XGBoost)
+    | Notebook | Topic | Time |
+    |----------|-------|------|
+    | **04** | Conceptual model baseline (HBV-Light) | 1 hr |
+    | **05** | Machine learning baseline (XGBoost + SHAP) | 1 hr |
 
     ### Phase 3: Deep Learning Models
-    - **Notebook 06**: Your first LSTM from scratch in PyTorch
-    - **Notebook 07**: Evaluation deep dive with hydrological metrics
-    - **Notebook 08-09**: Advanced architectures (TFT, TiDE, TSMixer, Mamba)
+    | Notebook | Topic | Time |
+    |----------|-------|------|
+    | **06** | Your first LSTM from scratch in PyTorch | 2 hrs |
+    | **07** | Evaluation deep dive with hydrological metrics | 1.5 hrs |
+    | **08** *(optional)* | Temporal Fusion Transformer & TiDE | 2 hrs |
+    | **09** *(optional)* | TSMixer & Mamba | 1.5 hrs |
 
     ### Phase 4: Physics-Informed & Beyond
-    - **Notebook 10**: Physics-informed deep learning
-    - **Notebook 11**: Probabilistic forecasting (quantile regression, prediction intervals)
-    - **Notebook 12**: Differentiable conceptual models
-    - **Notebook 13**: Non-stationarity and robustness
-    - **Notebook 14**: Grand model comparison
-    - **Notebook 15**: Practical guide and next steps
+    | Notebook | Topic | Time |
+    |----------|-------|------|
+    | **10** | Physics-informed deep learning | 2 hrs |
+    | **11** | Probabilistic forecasting | 1.5 hrs |
+    | **12** *(optional)* | Differentiable conceptual models | 1.5 hrs |
+    | **13** | Non-stationarity and robustness | 1 hr |
+    | **14** | Grand model comparison | 1 hr |
+    | **15** | Practical guide and next steps | 30 min |
 
     ### What You'll Have at the End
 

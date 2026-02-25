@@ -311,6 +311,34 @@ you choose to run.
 14. **14_grand_comparison.py**: Head-to-head comparison of all models
 15. **15_practical_guide.py**: Applying DL to your own data
 
+### Estimated Time Investment
+
+Individual notebook times assume you read the explanations and experiment with the code.
+Notebooks marked *(optional)* can be skipped without breaking the tutorial flow.
+
+| # | Notebook | Time |
+|---|----------|------|
+| 01 | Introduction | 30 min |
+| 02 | From Regression to Neural Networks | 1.5 hrs |
+| 03 | Data Preparation (CAMELS-CH) | 1.5 hrs |
+| 04 | Conceptual Model Baseline (HBV) | 1 hr |
+| 05 | ML Baseline (XGBoost + SHAP) | 1 hr |
+| 06 | LSTM From Scratch | 2 hrs |
+| 07 | Evaluation Deep Dive | 1.5 hrs |
+| 08 | TFT & TiDE *(optional)* | 2 hrs |
+| 09 | TSMixer & Mamba *(optional)* | 1.5 hrs |
+| 10 | Physics-Informed DL | 2 hrs |
+| 11 | Probabilistic Forecasting | 1.5 hrs |
+| 12 | Differentiable Models *(optional)* | 1.5 hrs |
+| 13 | Non-Stationarity | 1 hr |
+| 14 | Grand Comparison | 1 hr |
+| 15 | Practical Guide & Next Steps | 30 min |
+
+| Learning Path | Notebooks | Total |
+|---|---|---|
+| **Core only** (skip optional) | 01-07, 10-11, 13-15 | ~13 hrs |
+| **Full tutorial** | 01-15 | ~18 hrs |
+
 ### Running Notebooks
 
 marimo notebooks are reactive Python notebooks that run as interactive web applications:
