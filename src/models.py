@@ -8,6 +8,8 @@ Includes:
 - SimpleSSMForecaster: SSM wrapped with an output head for runoff prediction
 """
 
+from typing import Optional
+
 import torch
 import torch.nn as nn
 
@@ -17,7 +19,14 @@ class LSTMRunoffModel(nn.Module):
     LSTM-based model for runoff forecasting.
     """
 
-    def __init__(self, input_size: int, hidden_size: int, num_layers: int, output_size: int):
+    def __init__(
+        self,
+        input_size: int,
+        hidden_size: int,
+        num_layers: int,
+        output_size: int,
+        dropout: float = 0.0,
+    ):
         """
         Initialize the LSTM model.
 
@@ -26,12 +35,20 @@ class LSTMRunoffModel(nn.Module):
             hidden_size: Number of hidden units in LSTM
             num_layers: Number of LSTM layers
             output_size: Number of output features (forecast horizon)
+            dropout: Dropout probability applied between LSTM layers
+                     (requires ``num_layers > 1``) and before the output
+                     linear layer.  Default 0.0 (no dropout).
         """
         super(LSTMRunoffModel, self).__init__()
         self.hidden_size = hidden_size
         self.num_layers = num_layers
 
-        self.lstm = nn.LSTM(input_size, hidden_size, num_layers, batch_first=True)
+        self.lstm = nn.LSTM(
+            input_size, hidden_size, num_layers,
+            batch_first=True,
+            dropout=dropout if num_layers > 1 else 0.0,
+        )
+        self.drop = nn.Dropout(dropout) if dropout > 0 else nn.Identity()
         self.fc = nn.Linear(hidden_size, output_size)
 
     def forward(self, x):
@@ -52,7 +69,8 @@ class LSTMRunoffModel(nn.Module):
         out, _ = self.lstm(x, (h0, c0))
 
         # Get output from the last time step
-        out = self.fc(out[:, -1, :])
+        out = self.drop(out[:, -1, :])
+        out = self.fc(out)
         return out
 
 
@@ -369,6 +387,8 @@ class MambaForecaster(nn.Module):
         d_state: SSM state dimension per block.
         n_layers: Number of stacked Mamba blocks.
         output_size: Number of outputs (1 for runoff).
+        head_hidden: Hidden dimension in the output MLP head.
+                     Defaults to *d_model*.
     """
 
     def __init__(
@@ -378,8 +398,10 @@ class MambaForecaster(nn.Module):
         d_state: int = 16,
         n_layers: int = 2,
         output_size: int = 1,
+        head_hidden: Optional[int] = None,
     ):
         super().__init__()
+        head_hidden = head_hidden or d_model
         self.input_proj = nn.Linear(input_size, d_model)
         self.layers = nn.ModuleList([
             MambaBlock(d_model, d_state=d_state)
@@ -387,9 +409,9 @@ class MambaForecaster(nn.Module):
         ])
         self.norm = nn.LayerNorm(d_model)
         self.head = nn.Sequential(
-            nn.Linear(d_model, 32),
+            nn.Linear(d_model, head_hidden),
             nn.ReLU(),
-            nn.Linear(32, output_size),
+            nn.Linear(head_hidden, output_size),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

@@ -1,8 +1,8 @@
 # Implementation Plan
 
 > **Status**: Active
-> **Last Updated**: 2026-02-23
-> **Current Phase**: Tutorial Content Development
+> **Last Updated**: 2026-02-25
+> **Current Phase**: Phase 5 Polish (all review gaps filled)
 
 This document tracks the implementation plan for the Deep Learning Runoff Tutorial project. Update this file as tasks are completed or new requirements emerge.
 
@@ -32,7 +32,68 @@ Hydrologists with:
 
 ---
 
-## Current Focus: Phase 2 - Baselines & First DL Model
+## Current Focus: Remaining Content Gaps + Phase 5 Polish
+
+> Phase 0 src/ fixes are **complete** (2026-02-25). All 15 notebooks are
+> implemented and runnable. The remaining work is minor content additions
+> (marked **(Review)** in the notebook sections below) and Phase 5 polish.
+
+---
+
+## Phase 0: Review Fixes (src/ bugs & project hygiene)
+
+These are code-level issues in `src/` and project configuration that should be
+resolved **before** continuing notebook development, because downstream
+notebooks depend on correct behaviour here.
+
+### src/data_loader.py
+- [x] **Fix `Normalizer` log-transform applying to all features.** Added
+      `log_columns` parameter to select which columns get log-transformed.
+      Backward-compatible: `log_columns=None` still logs everything.
+- [x] **Add `forecast_horizon` parameter to `create_sequences()`.** Users
+      can now generate 1-day, 3-day, or 7-day ahead targets.  Default 0.
+- [x] **Document API hardcoded constant.** Added `api_decay` parameter with
+      docstring explaining its relation to recession constants.
+
+### src/evaluation.py
+- [x] **Fix dead code in `_evaluate_per_basin()`.** Basins with <2 data
+      points now return NaN-filled metrics instead of crashing.
+- [x] **Add per-basin-then-aggregate option to `compare_models()`.** New
+      `aggregate` parameter: `"median_of_basins"` (default) or `"pooled"`.
+- [x] **Fix `best_model_per_basin()` for error metrics.** Now uses `idxmin`
+      for RMSE, MAE, PBIAS, peak error, water balance error, and FDC errors.
+
+### src/models.py
+- [x] **Add optional dropout to `LSTMRunoffModel`.** New `dropout` parameter
+      (default 0.0). Applied between LSTM layers and before FC output.
+- [x] **Remove hardcoded hidden dim in `MambaForecaster` output head.** New
+      `head_hidden` parameter, defaults to `d_model`.
+
+### src/training.py
+- [x] **Document `PhysicsInformedLoss` / training loop mismatch.** Added
+      docstring note to `train_epoch()` explaining that PhysicsInformedLoss
+      needs a custom training loop (see NB10 for example).
+
+### src/visualization.py
+- [x] **Remove `plot_spatial_runoff()` stub.** Was a placeholder with no
+      implementation. Removed to avoid confusing tutorial users.
+
+### Project / Engineering
+- [x] **Remove `serena` entirely.** Removed from `pyproject.toml`,
+      `.vscode-mcp.json`, `CLAUDE.md`, and `README.md`.
+- [x] **Fix README: "serena for data analysis" wording.** Removed from
+      learning objectives.
+- [x] **Add unit tests for `src/`.** Created `tests/` directory with 75
+      passing tests across `test_metrics.py`, `test_data_loader.py`, and
+      `test_evaluation.py`.
+- [x] **Verify `.gitignore` covers runtime dirs.** Confirmed: `data/`,
+      `models/saved/`, `outputs/`, `.venv/` all covered.
+- [ ] **Add tutorial completion status to README.** Be transparent that
+      some notebooks have minor content gaps (see notebook status below).
+
+---
+
+## Phase 1 (complete): Foundations
 
 ### Notebook 01: Introduction & Motivation ✅
 - [x] Why deep learning for hydrology? (recent breakthroughs, Kratzert et al.)
@@ -66,6 +127,10 @@ Hydrologists with:
 - [x] Data quality checks
 - [x] Train/validation/test split strategies for hydrology
 - [x] Normalization and preprocessing
+- [x] **(Review)** Add discussion of missing SWE (~44% missing) and why it
+      matters for alpine catchments where snowmelt dominates the hydrograph.
+- [x] **(Review)** Add note that PET is from PREVAH simulation, not direct
+      observations.
 
 ### Notebook 04: Conceptual Model Baseline (HBV-Light) ✅
 - [x] Why conceptual models are the proper DL baseline (Kratzert et al. 2019)
@@ -84,79 +149,91 @@ Hydrologists with:
 - [x] Save predictions in standard parquet format for NB14
 - [x] Pedagogical arc: traditional calibration → differentiable calibration (NB12)
 
-### Notebook 05: Machine Learning Baseline (XGBoost)
-- [ ] Feature engineering for tabular hydrological models
-- [ ] Single-basin and multi-basin XGBoost training
-- [ ] Hyperparameter tuning (grid search)
-- [ ] SHAP-based model interpretation
-- [ ] Save predictions for grand comparison (NB14)
+---
+
+## Phase 2: Baselines ✅
+
+### Notebook 05: Machine Learning Baseline (XGBoost) ✅
+- [x] Feature engineering for tabular hydrological models
+- [x] Single-basin and multi-basin XGBoost training
+- [x] Hyperparameter tuning (grid search)
+- [x] SHAP-based model interpretation
+- [x] Save predictions for grand comparison (NB14)
 
 ---
 
-## Phase 3: Deep Learning Models
+## Phase 3: Deep Learning Models ✅
 
-### Notebook 06: Your First LSTM from Scratch
-- [ ] PyTorch basics (tensors, datasets, dataloaders)
-- [ ] LSTM architecture explained with hydrological analogies
-- [ ] Training loop step-by-step
-- [ ] Single-basin and multi-basin training
-- [ ] Comparison with XGBoost baseline (NB05)
-- [ ] Save predictions for grand comparison (NB14)
+### Notebook 06: Your First LSTM from Scratch ✅
+- [x] PyTorch basics (tensors, datasets, dataloaders)
+- [x] LSTM architecture explained with hydrological analogies
+- [x] Training loop step-by-step
+- [x] Single-basin and multi-basin training
+- [x] Comparison with XGBoost baseline (NB05)
+- [x] Save predictions for grand comparison (NB14)
+- [x] **(Review)** Demonstrate dropout effect and regularisation guidance.
+- [x] **(Review)** Mention data augmentation (noise injection, multi-basin
+      training) as regularisation techniques.
 
-### Notebook 07: Evaluation Deep Dive
-- [ ] Hydrological evaluation metrics (NSE, KGE, bias, flow duration curves)
-- [ ] Visualizing predictions vs observations
-- [ ] High/low flow and seasonal analysis
-- [ ] What did the model learn?
+### Notebook 07: Evaluation Deep Dive ✅
+- [x] Hydrological evaluation metrics (NSE, KGE, bias, flow duration curves)
+- [x] Visualizing predictions vs observations
+- [x] High/low flow and seasonal analysis
+- [x] What did the model learn?
+- [x] **(Review)** Add section on rating curve uncertainty and its implications
+      for evaluation metrics.
 
-### Notebook 08: TFT & TiDE (Optional)
-- [ ] Temporal Fusion Transformer
-- [ ] TiDE (Time-series Dense Encoder)
-- [ ] Attention-based architectures for hydrology
+### Notebook 08: TFT & TiDE (Optional) ✅
+- [x] Temporal Fusion Transformer
+- [x] TiDE (Time-series Dense Encoder)
+- [x] Attention-based architectures for hydrology
 
-### Notebook 09: TSMixer & Mamba (Optional)
-- [ ] TSMixer (channel mixing)
-- [ ] Mamba (state space models)
-- [ ] Efficient sequence modeling alternatives
+### Notebook 09: TSMixer & Mamba (Optional) ✅
+- [x] TSMixer (channel mixing)
+- [x] Mamba (state space models)
+- [x] Efficient sequence modeling alternatives
 
 ---
 
-## Phase 4: Physics-Informed & Beyond
+## Phase 4: Physics-Informed & Beyond ✅
 
-### Notebook 10: Physics-Informed Deep Learning
-- [ ] Mass conservation constraints
-- [ ] MC-LSTM and physics-guided architectures
-- [ ] Soft vs hard constraints
+### Notebook 10: Physics-Informed Deep Learning ✅
+- [x] Mass conservation constraints
+- [x] MC-LSTM and physics-guided architectures
+- [x] Soft vs hard constraints
+- [x] Custom training loop passes precipitation to `PhysicsInformedLoss`
 
-### Notebook 11: Probabilistic Forecasting
+### Notebook 11: Probabilistic Forecasting ✅
 - [x] NSE + log-NSE multi-objective loss (low-flow improvement)
 - [x] Quantile regression LSTM (prediction intervals)
 - [x] Probabilistic evaluation: CRPS, reliability, sharpness, PIT histogram
 - [x] Flow-regime uncertainty analysis (conditional calibration)
 - [x] Save predictions for grand comparison (NB14)
 
-### Notebook 12: Differentiable Conceptual Models (Optional)
-- [ ] HBV implemented in PyTorch
-- [ ] Gradient-based calibration vs evolutionary algorithms
-- [ ] Hybrid differentiable models
-- [ ] Pedagogical link back to NB04 (traditional HBV calibration)
+### Notebook 12: Differentiable Conceptual Models (Optional) ✅
+- [x] HBV implemented in PyTorch
+- [x] Gradient-based calibration vs evolutionary algorithms
+- [x] Hybrid differentiable models
+- [x] Pedagogical link back to NB04 (traditional HBV calibration)
 
-### Notebook 13: Non-Stationarity
-- [ ] Climate change and non-stationarity challenges
-- [ ] Model robustness evaluation
-- [ ] Transfer learning approaches
+### Notebook 13: Non-Stationarity ✅
+- [x] Climate change and non-stationarity challenges
+- [x] Model robustness evaluation
+- [x] Transfer learning approaches
 
-### Notebook 14: Grand Model Comparison
-- [ ] Load predictions from all notebooks (NB04-NB13)
-- [ ] Unified performance comparison
-- [ ] Statistical significance testing
-- [ ] Recommendations by use case
+### Notebook 14: Grand Model Comparison ✅
+- [x] Load predictions from all notebooks (NB04-NB13)
+- [x] Unified performance comparison
+- [x] Statistical significance testing
+- [x] Recommendations by use case
 
-### Notebook 15: Practical Guide & Next Steps
-- [ ] Checklist for applying DL to your own data
-- [ ] Computational considerations
-- [ ] Reproducibility best practices
-- [ ] Resources and further reading
+### Notebook 15: Practical Guide & Next Steps ✅
+- [x] Checklist for applying DL to your own data
+- [x] Computational considerations (present but brief)
+- [x] Reproducibility best practices (present but brief)
+- [x] Resources and further reading
+- [x] **(Review)** Expand computational guidance (CPU vs GPU, memory management,
+      mixed precision) and reproducibility checklist (phase-by-phase audit).
 
 ---
 
@@ -225,6 +302,24 @@ Hydrologists with:
 - Cross-references updated across all 15 notebooks
 - `pydrology` dependency added to `pyproject.toml`
 
+### 2026-02-25
+- **Phase 0 (Review Fixes)** — all src/ bugs fixed, tests added:
+  - `Normalizer` now supports selective `log_columns`
+  - `create_sequences()` has `forecast_horizon` parameter
+  - `create_tabular_features()` has `api_decay` parameter
+  - `_evaluate_per_basin()` returns NaN for basins with <2 points
+  - `compare_models()` defaults to `"median_of_basins"` aggregation
+  - `best_model_per_basin()` handles error metrics correctly
+  - `LSTMRunoffModel` has optional `dropout` parameter
+  - `MambaForecaster` has configurable `head_hidden` dimension
+  - `train_epoch()` docstring documents PhysicsInformedLoss mismatch
+  - `plot_spatial_runoff()` stub removed
+  - `serena` removed from project entirely
+  - 75 unit tests added (all passing)
+- **Notebook verification**: all 15 notebooks confirmed implemented and
+  runnable. Remaining content gaps are minor (SWE discussion, rating curve
+  uncertainty, dropout demo, computational guidance).
+
 ---
 
 ## Notes & Decisions
@@ -257,6 +352,27 @@ Hydrologists with:
 - **Follow-up tutorial plans created**: Sub-daily flood forecasting
   (`planning/SUBDAILY_FORECASTING_PLAN.md`) and water quality prediction
   (`planning/WATER_QUALITY_PLAN.md`).
+
+### 2026-02-25 (Project Review)
+- **Full project review** conducted from hydrology + ML specialist perspective.
+  Findings tracked as Phase 0 (src/ fixes) and inline **(Review)** items in
+  notebook phases.
+- **Key src/ bugs identified**:
+  - `Normalizer.log_zscore` applies log to all features including temperature
+  - `compare_models()` pools metrics instead of median-of-basins (Kratzert standard)
+  - `best_model_per_basin()` broken for error metrics (RMSE, MAE)
+  - `_evaluate_per_basin()` dead code branch
+  - `PhysicsInformedLoss` signature incompatible with `train_epoch()`
+  - `plot_spatial_runoff()` is a stub
+- **Key content gaps identified**:
+  - No SWE/snow discussion for alpine catchments
+  - No rating curve uncertainty discussion
+  - No lead-time / forecast horizon support
+  - No unit tests
+  - `serena` misclassified as runtime dependency
+- **Decision**: Fix Phase 0 items before writing new notebooks to avoid
+  propagating bugs into tutorial content.
+- **Pre-commit checklist** added to CLAUDE.md to keep this plan up to date.
 
 ### Key Analogies to Use
 - Loss function ↔ Objective function in calibration

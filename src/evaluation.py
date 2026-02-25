@@ -115,11 +115,16 @@ def _evaluate_per_basin(
         mask = basin_ids == bid
         obs_basin = observed[mask]
         pred_basin = predicted[mask]
-        # Skip basins with insufficient data
+        # Skip basins with insufficient data (need >=2 points for
+        # correlation-based metrics like KGE)
         if len(obs_basin) < 2:
-            metrics = compute_all_metrics(obs_basin, pred_basin)
-        else:
-            metrics = compute_all_metrics(obs_basin, pred_basin)
+            metrics_row = {"basin_id": bid}
+            # Return NaN for all metrics
+            dummy = compute_all_metrics(np.array([0.0, 1.0]), np.array([0.0, 1.0]))
+            metrics_row.update({k: np.nan for k in dummy})
+            rows.append(metrics_row)
+            continue
+        metrics = compute_all_metrics(obs_basin, pred_basin)
         metrics_row = {"basin_id": bid}
         metrics_row.update(metrics)
         rows.append(metrics_row)
@@ -136,6 +141,7 @@ def _evaluate_per_basin(
 
 def compare_models(
     prediction_dir: Union[str, Path] = "outputs/predictions/",
+    aggregate: str = "median_of_basins",
 ) -> pd.DataFrame:
     """
     Load predictions from all available models and compare their test-set metrics.
@@ -150,6 +156,14 @@ def compare_models(
     Args:
         prediction_dir: Path to the directory containing prediction parquet
             files.  Each file's stem is used as the model name.
+        aggregate: How to aggregate across basins.
+
+            - ``"median_of_basins"`` (default): compute metrics per basin
+              first, then report the median.  This is the standard in
+              large-sample hydrology (Kratzert et al., 2019) and avoids
+              basins with more data points dominating the result.
+            - ``"pooled"``: concatenate all predictions and compute a single
+              metric over the pooled set.
 
     Returns:
         DataFrame with one row per model and metric columns.  The index is the
@@ -157,13 +171,19 @@ def compare_models(
 
     Raises:
         FileNotFoundError: If *prediction_dir* does not exist.
-        ValueError: If no valid prediction files are found.
+        ValueError: If no valid prediction files are found or *aggregate* is
+            invalid.
 
     Example::
 
         >>> comparison = compare_models("outputs/predictions/")
         >>> print(comparison[["nse", "kge", "rmse"]].round(3))
     """
+    if aggregate not in ("pooled", "median_of_basins"):
+        raise ValueError(
+            f"aggregate must be 'pooled' or 'median_of_basins', got '{aggregate}'"
+        )
+
     prediction_dir = Path(prediction_dir)
     if not prediction_dir.exists():
         raise FileNotFoundError(
@@ -200,10 +220,19 @@ def compare_models(
             print(f"Warning: {model_name} has no test-split data, skipping.")
             continue
 
-        obs = test_df["observed"].values
-        pred = test_df["predicted"].values
+        if aggregate == "median_of_basins":
+            per_basin = _evaluate_per_basin(
+                test_df["observed"].values,
+                test_df["predicted"].values,
+                test_df["basin_id"].values,
+            )
+            # Median across basins for each metric
+            metrics = per_basin.median(numeric_only=True).to_dict()
+        else:
+            obs = test_df["observed"].values
+            pred = test_df["predicted"].values
+            metrics = compute_all_metrics(obs, pred)
 
-        metrics = compute_all_metrics(obs, pred)
         metrics["model"] = model_name
         metrics["n_basins"] = test_df["basin_id"].nunique()
         metrics["n_samples"] = len(test_df)
@@ -490,10 +519,22 @@ def best_model_per_basin(
     comparison = pd.DataFrame(basin_metrics)
     comparison.index.name = "basin_id"
 
-    # Determine best model per basin (highest metric value)
+    # Metrics where lower is better (errors); for these, "best" = minimum
+    _lower_is_better = {"rmse", "mae", "pbias", "peak_error_top10",
+                        "water_balance_error", "fdc_0.0_0.1",
+                        "fdc_0.1_0.9", "fdc_0.9_1.0"}
+
+    if metric in _lower_is_better:
+        best_fn = comparison.idxmin
+        best_val_fn = comparison.min
+    else:
+        best_fn = comparison.idxmax
+        best_val_fn = comparison.max
+
+    # Determine best model per basin
     result = pd.DataFrame(index=comparison.index)
-    result["best_model"] = comparison.idxmax(axis=1)
-    result["best_metric_value"] = comparison.max(axis=1)
+    result["best_model"] = best_fn(axis=1)
+    result["best_metric_value"] = best_val_fn(axis=1)
 
     # Append individual model columns for reference
     for model_name in comparison.columns:

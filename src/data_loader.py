@@ -198,6 +198,7 @@ def create_tabular_features(
     target_var: str = DEFAULT_TARGET,
     lags: Optional[list] = None,
     rolling_windows: Optional[list] = None,
+    api_decay: float = 0.9,
 ) -> pd.DataFrame:
     """
     Create tabular feature matrix for tree-based models (XGBoost).
@@ -213,6 +214,12 @@ def create_tabular_features(
               Default: [1, 2, 3, 5, 7, 14, 30].
         rolling_windows: List of rolling window sizes (days).
               Default: [3, 7, 14, 30].
+        api_decay: Decay coefficient for the Antecedent Precipitation Index.
+              Typical range 0.85-0.98.  Lower values (faster decay) suit
+              flashy catchments with short memory; higher values (slower
+              decay) suit catchments with significant baseflow.  Physically
+              related to the recession constant *k* of the catchment.
+              Default: 0.9.
 
     Returns:
         DataFrame with engineered features and target column.
@@ -257,7 +264,7 @@ def create_tabular_features(
     if "precipitation" in df.columns:
         api = df["precipitation"].copy()
         for i in range(1, 30):
-            api += df["precipitation"].shift(i) * (0.9 ** i)
+            api += df["precipitation"].shift(i) * (api_decay ** i)
         result["api_30d"] = api
 
     # Drop rows with NaN from lag/rolling operations
@@ -277,6 +284,7 @@ def create_sequences(
     target_var: str = DEFAULT_TARGET,
     seq_length: int = DEFAULT_SEQ_LENGTH,
     stride: int = 1,
+    forecast_horizon: int = 0,
 ) -> tuple:
     """
     Create sliding-window sequences for LSTM/Transformer models.
@@ -287,11 +295,15 @@ def create_sequences(
         target_var: Target variable column name.
         seq_length: Number of timesteps in each input sequence.
         stride: Step size between consecutive sequences.
+        forecast_horizon: Number of days ahead to predict.  ``0`` means the
+            target is at the last timestep of the input window (nowcast).
+            ``1`` means 1-day-ahead forecast, etc.  Default ``0`` preserves
+            the original behaviour.
 
     Returns:
         Tuple of (X, y, dates) where:
             X: np.ndarray of shape (n_samples, seq_length, n_features)
-            y: np.ndarray of shape (n_samples,) — target at the last timestep
+            y: np.ndarray of shape (n_samples,) — target at the forecast time
             dates: list of dates corresponding to each target
     """
     forcing_vars = forcing_vars or DEFAULT_FORCING_VARS
@@ -306,10 +318,12 @@ def create_sequences(
     dates_arr = df.index
 
     X_list, y_list, date_list = [], [], []
-    for i in range(0, len(df) - seq_length, stride):
+    max_start = len(df) - seq_length - forecast_horizon
+    for i in range(0, max_start, stride):
+        target_idx = i + seq_length - 1 + forecast_horizon
         X_list.append(features[i : i + seq_length])
-        y_list.append(targets[i + seq_length - 1])
-        date_list.append(dates_arr[i + seq_length - 1])
+        y_list.append(targets[target_idx])
+        date_list.append(dates_arr[target_idx])
 
     X = np.array(X_list, dtype=np.float32)
     y = np.array(y_list, dtype=np.float32)
@@ -326,26 +340,65 @@ class Normalizer:
     Feature normalization with fit/transform interface.
 
     Supports per-feature z-score normalization (standard) and
-    log-transformation for skewed targets like discharge.
+    log-transformation for skewed variables like discharge or precipitation.
+
+    When using ``log_zscore``, the *log_columns* parameter controls which
+    columns receive the log transform.  Columns not in *log_columns* are
+    z-scored directly (no log).  This avoids applying log to variables like
+    temperature where it makes no physical sense.
     """
 
-    def __init__(self, method: str = "zscore"):
+    def __init__(
+        self,
+        method: str = "zscore",
+        log_columns: Optional[list[int]] = None,
+    ):
         """
         Args:
             method: 'zscore' for standard normalization, 'log_zscore' for
-                    log-transform then zscore (good for discharge).
+                    log-transform then zscore on selected columns.
+            log_columns: Column indices that should be log-transformed when
+                         ``method="log_zscore"``.  If *None* **and**
+                         ``method="log_zscore"``, **all** columns are
+                         log-transformed (backward-compatible default).
+                         Ignored when ``method="zscore"``.
         """
         self.method = method
+        self.log_columns = log_columns
         self.mean_ = None
         self.std_ = None
         self.fitted = False
 
+    def _apply_log(self, data: np.ndarray) -> np.ndarray:
+        """Apply log1p to the selected columns only."""
+        if self.method != "log_zscore":
+            return data
+        result = data.copy()
+        if self.log_columns is None:
+            # Backward compat: log all columns
+            result = np.log1p(np.maximum(result, 0))
+        else:
+            for col in self.log_columns:
+                result[..., col] = np.log1p(np.maximum(result[..., col], 0))
+        return result
+
+    def _invert_log(self, data: np.ndarray) -> np.ndarray:
+        """Reverse log1p on the selected columns only."""
+        if self.method != "log_zscore":
+            return data
+        result = data.copy()
+        if self.log_columns is None:
+            result = np.expm1(result)
+        else:
+            for col in self.log_columns:
+                result[..., col] = np.expm1(result[..., col])
+        return result
+
     def fit(self, data: np.ndarray) -> "Normalizer":
         """Compute normalization statistics from data."""
-        if self.method == "log_zscore":
-            data = np.log1p(np.maximum(data, 0))
-        self.mean_ = np.nanmean(data, axis=0)
-        self.std_ = np.nanstd(data, axis=0)
+        transformed = self._apply_log(data)
+        self.mean_ = np.nanmean(transformed, axis=0)
+        self.std_ = np.nanstd(transformed, axis=0)
         # Avoid division by zero
         self.std_ = np.where(self.std_ == 0, 1.0, self.std_)
         self.fitted = True
@@ -355,9 +408,7 @@ class Normalizer:
         """Apply normalization."""
         if not self.fitted:
             raise RuntimeError("Normalizer has not been fitted. Call fit() first.")
-        result = data.copy().astype(np.float32)
-        if self.method == "log_zscore":
-            result = np.log1p(np.maximum(result, 0))
+        result = self._apply_log(data).astype(np.float32)
         return (result - self.mean_) / self.std_
 
     def inverse_transform(self, data: np.ndarray) -> np.ndarray:
@@ -365,9 +416,7 @@ class Normalizer:
         if not self.fitted:
             raise RuntimeError("Normalizer has not been fitted. Call fit() first.")
         result = data * self.std_ + self.mean_
-        if self.method == "log_zscore":
-            result = np.expm1(result)
-        return result
+        return self._invert_log(result)
 
     def fit_transform(self, data: np.ndarray) -> np.ndarray:
         """Fit and transform in one step."""

@@ -17,15 +17,6 @@ Use these tools without me explicitly requesting them:
 - `resolve-library-id`: Look up library information
 - `get-library-docs`: Fetch official documentation
 
-#### serena MCP
-[Serena](https://github.com/oraios/serena) provides deep code intelligence for this project. Use serena tools for:
-- Understanding codebase structure and architecture
-- Finding symbol definitions and references
-- Analyzing call hierarchies
-- Semantic code search across the project
-
-Serena runs locally via `uvx` and indexes the project for fast, accurate code navigation.
-
 ## Project Environment
 
 ### Package Management: uv
@@ -77,7 +68,6 @@ uv run marimo edit notebook.py
 
 ### Library Usage
 - **PyTorch**: Primary deep learning framework
-- **serena**: Use for data analysis workflows
 - **contextily**: Use for spatial visualization and basemaps
 - **marimo**: Interactive notebooks
 - **pandas/numpy**: Data manipulation
@@ -212,12 +202,19 @@ After completing a phase:
 2. Update "Current Focus" to the next phase
 3. Expand placeholder sections as needed
 
+### Pre-Commit Checklist
+
+**Before every commit**, ensure the implementation plan is up to date:
+1. Mark any tasks you completed as `[x]`
+2. Add any new tasks or issues discovered during the work
+3. Update the "Last Updated" date at the top of the plan
+4. If a decision was made, document it in "Notes & Decisions" with the date
+
 ## References
 
 - [uv documentation](https://github.com/astral-sh/uv)
 - [marimo documentation](https://docs.marimo.io/)
 - [context7 MCP](https://github.com/upstash/context7)
-- [serena MCP](https://github.com/oraios/serena)
 - Project README for user-facing instructions
 - **Implementation Plan**: `planning/IMPLEMENTATION_PLAN.md`
 

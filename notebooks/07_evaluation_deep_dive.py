@@ -458,6 +458,37 @@ def _(mo):
     Water in should (approximately) equal water out. If the model predicts
     significantly more or less total discharge than observed, something fundamental
     is wrong. This is equivalent to PBIAS but framed as a physical constraint.
+
+    ### 2.8 Rating Curve Uncertainty -- How Accurate Is "Observed" Discharge?
+
+    A critical but often overlooked point: **observed discharge is itself uncertain.**
+    Stream gauges measure water level (stage), not discharge directly. The conversion
+    uses a **rating curve** -- an empirical relationship between stage and discharge
+    that is calibrated from occasional manual flow measurements.
+
+    Sources of rating curve uncertainty include:
+
+    - **Extrapolation beyond measured flows**: Rating curves are typically calibrated
+      up to moderate floods. Extreme peaks are extrapolated, sometimes with errors
+      of 20-50% or more.
+    - **Temporal instability**: Channel geometry changes over time (erosion,
+      vegetation, ice), shifting the stage-discharge relationship.
+    - **Backwater effects**: Downstream obstructions (ice jams, confluences,
+      vegetation) can alter the relationship locally.
+    - **Low-flow measurement**: At very low flows, measurement uncertainty is high
+      relative to the flow magnitude.
+
+    **What does this mean for evaluation?**
+
+    - An NSE of 1.0 is not physically achievable -- even a "perfect" model cannot
+      reproduce errors in the observed data.
+    - McMillan et al. (2012) found typical rating curve uncertainties of 10-25% for
+      medium flows and up to 40-50% for high flows.
+    - When comparing models, differences in NSE of less than ~0.02-0.05 may be
+      within observational uncertainty and should not be over-interpreted.
+    - Consider reporting confidence intervals (see `bootstrap_confidence_intervals`
+      in `src/evaluation.py`) and statistical tests (see the Wilcoxon test in
+      Notebook 14) rather than single-point metric values.
     """)
     return
 

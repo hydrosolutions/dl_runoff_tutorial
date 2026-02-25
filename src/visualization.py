@@ -9,31 +9,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def plot_spatial_runoff(data, basemap=True, **kwargs):
-    """
-    Plot spatial runoff data with optional basemap using contextily.
-    
-    Args:
-        data: Spatial data to plot
-        basemap: Whether to add contextily basemap
-        **kwargs: Additional plotting arguments
-        
-    Returns:
-        Figure and axes objects
-    """
-    fig, ax = plt.subplots(figsize=(10, 8))
-    
-    # Add your plotting logic here
-    # This is a placeholder for spatial visualization
-    
-    if basemap:
-        # Add basemap using contextily
-        # ctx.add_basemap(ax, crs=your_crs, source=ctx.providers.OpenStreetMap.Mapnik)
-        pass
-    
-    return fig, ax
-
-
 def plot_time_series(dates, values, predictions=None, **kwargs):
     """
     Plot time series of runoff observations and predictions.

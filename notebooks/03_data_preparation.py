@@ -617,6 +617,31 @@ def _(mo):
     | `temperature_max` | Daily maximum temperature (deg C) | Model input |
     | `pet` | Potential evapotranspiration (mm/day) | Model input |
     | `discharge_spec` | Specific discharge (mm/day) | **Prediction target** |
+
+    #### What about snow?
+
+    You may have noticed that **snow water equivalent (SWE)** is not included in the
+    forcing variables. In Switzerland, roughly 44% of catchments have significant
+    snowmelt contributions, especially at higher elevations. Snow acts as a natural
+    reservoir: precipitation falls as snow in winter, accumulates, and is released as
+    melt in spring and summer -- creating a lag between precipitation input and
+    discharge output.
+
+    CAMELS-CH does not provide SWE as a time series forcing. However, the model can
+    still learn snowmelt dynamics implicitly:
+
+    - **Temperature** is a strong proxy for snow accumulation vs. melt (the
+      degree-day concept used in HBV and other conceptual models).
+    - **The LSTM's memory cell** is well suited to learning accumulation/release
+      patterns over weeks to months.
+    - Kratzert et al. (2019) showed that LSTMs trained on P, T, and PET alone
+      develop internal states that correlate with SWE -- the network effectively
+      learns a snow module from data.
+
+    If you are working in a region where snow is critical, consider adding SWE from
+    reanalysis products (e.g. ERA5-Land) or a simple degree-day snow model as an
+    additional input feature. Notebook 10 (Physics-Informed DL) explores how to
+    encode such physical knowledge explicitly.
     """)
     return
 
@@ -808,6 +833,24 @@ def _(mo):
     - **Missing values**: Sensor failures, data gaps
     - **Outliers**: Instrument errors, ice jams
     - **Gaps**: Entire periods with no observations
+
+    #### A note on PET provenance
+
+    The `pet` (potential evapotranspiration) variable in CAMELS-CH is not directly
+    measured. It comes from the **PREVAH** hydrological modelling system
+    (Viviroli et al., 2009), which simulates PET using the Penman-Monteith equation
+    driven by MeteoSwiss gridded climate data. This means PET is itself a model
+    output, not an independent observation.
+
+    Why does this matter?
+
+    - PET inherits any biases from the PREVAH parameterisation and input grids.
+    - In a strict sense, using model-derived PET to train another model is a form
+      of "information leakage" -- though this is standard practice in large-sample
+      hydrology studies (Addor et al., 2017).
+    - If you apply the models from this tutorial to a different region, you will
+      need a comparable PET product. Common alternatives include Hargreaves (needs
+      only temperature) or ERA5 reanalysis PET.
 
     Ignoring these can silently degrade model performance.
     """)

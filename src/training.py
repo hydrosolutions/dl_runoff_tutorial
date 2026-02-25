@@ -68,12 +68,21 @@ def train_epoch(
     Iterates through all batches, computes the loss, and updates model
     weights via backpropagation.
 
+    .. note::
+        This function calls ``loss_fn(predictions, targets)`` with two
+        positional arguments.  :class:`PhysicsInformedLoss` accepts an
+        optional third argument (``precipitation``), which this function
+        does **not** provide -- so the physics penalty is silently skipped.
+        To use the water-balance penalty, write a custom training loop that
+        passes precipitation explicitly (see Notebook 10 for an example).
+
     Args:
         model: PyTorch model to train.
         dataloader: DataLoader yielding (inputs, targets) or
                      (inputs, static_features, targets) tuples.
         optimizer: Optimizer instance (e.g., Adam).
-        loss_fn: Loss function (e.g., nn.MSELoss or PhysicsInformedLoss).
+        loss_fn: Loss function (e.g., nn.MSELoss, NSELoss, QuantileLoss).
+                 For :class:`PhysicsInformedLoss`, see the note above.
         device: Device to run computations on.
 
     Returns:

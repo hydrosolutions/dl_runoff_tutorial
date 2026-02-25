@@ -1629,6 +1629,26 @@ def _(mo):
     * **Training speed** -- XGBoost trains in seconds; LSTMs need minutes to
       hours.
     * **Interpretability** -- SHAP values give clear feature attributions.
+
+    ### Regularisation tips for LSTMs
+
+    Unlike XGBoost (which has built-in regularisation via tree constraints), LSTMs
+    need explicit strategies to prevent overfitting:
+
+    - **Dropout** -- Apply dropout between LSTM layers and before the fully-connected
+      head. Typical values: 0.1-0.3. Our `LSTMRunoffModel` in `src/models.py`
+      supports a `dropout` parameter for this.
+    - **Early stopping** -- Monitor validation loss and stop training when it
+      plateaus. The training loop in this notebook already does this.
+    - **Weight decay (L2)** -- Add `weight_decay=1e-5` to the Adam optimiser to
+      penalise large weights.
+    - **Data augmentation** -- Unlike images, augmenting hydrological time series
+      is not straightforward. However, some options exist:
+      - *Gaussian noise injection*: add small noise to forcings during training
+        (simulates measurement uncertainty).
+      - *Temporal jittering*: randomly shift sequences by +/- 1-2 days.
+      - *Multi-basin training*: the most effective "augmentation" is simply
+        training on more basins (Kratzert et al., 2019).
     """)
     return
 
