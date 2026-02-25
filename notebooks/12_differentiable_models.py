@@ -87,8 +87,6 @@ def _():
     # Project utilities
     from src.training import get_device
     from src.metrics import nse, rmse, pbias, compute_all_metrics
-    from src.visualization import set_hydro_style
-
     # Reproducibility
     SEED = 42
     np.random.seed(SEED)
@@ -96,7 +94,11 @@ def _():
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(SEED)
 
-    set_hydro_style()
+    # Plotting defaults
+    plt.rcParams["figure.figsize"] = (10, 5)
+    plt.rcParams["figure.dpi"] = 100
+    import seaborn as sns
+    sns.set_style("whitegrid")
     device = get_device()
 
     print("All imports successful.")

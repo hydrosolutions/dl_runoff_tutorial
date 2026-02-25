@@ -387,7 +387,7 @@ def _(
     BATCH_SIZE = 256
 
     # ── Model definition (same architecture as NB06 single-basin) ─────────
-    class _BaselineLSTM(nn.Module):
+    class BaselineLSTM(nn.Module):
         def __init__(self, input_size, hidden_size, num_layers, output_size=1):
             super().__init__()
             self.hidden_size = hidden_size
@@ -406,18 +406,21 @@ def _(
             return self.fc(out[:, -1, :])
 
     # ── Dataloaders ───────────────────────────────────────────────────────
-    # Use dummy static features (zeros) to keep RunoffSequenceDataset happy
-    _s_train = np.zeros((len(y_train), 1), dtype=np.float32)
-    _s_val = np.zeros((len(y_val), 1), dtype=np.float32)
-
-    _train_ds = RunoffSequenceDataset(X_train, y_train, _s_train)
-    _val_ds = RunoffSequenceDataset(X_val, y_val, _s_val)
+    from torch.utils.data import TensorDataset
+    _train_ds = TensorDataset(
+        torch.tensor(X_train, dtype=torch.float32),
+        torch.tensor(y_train, dtype=torch.float32),
+    )
+    _val_ds = TensorDataset(
+        torch.tensor(X_val, dtype=torch.float32),
+        torch.tensor(y_val, dtype=torch.float32),
+    )
     train_loader = DataLoader(_train_ds, batch_size=BATCH_SIZE, shuffle=True)
     val_loader = DataLoader(_val_ds, batch_size=BATCH_SIZE, shuffle=False)
 
     # ── Train baseline ────────────────────────────────────────────────────
     torch.manual_seed(42)
-    baseline_model = _BaselineLSTM(INPUT_SIZE, HIDDEN_SIZE, NUM_LAYERS, output_size=1)
+    baseline_model = BaselineLSTM(INPUT_SIZE, HIDDEN_SIZE, NUM_LAYERS, output_size=1)
 
     _optimizer = torch.optim.Adam(baseline_model.parameters(), lr=1e-3)
     _loss_fn = nn.MSELoss()
@@ -441,7 +444,7 @@ def _(
         BATCH_SIZE,
         HIDDEN_SIZE,
         NUM_LAYERS,
-        _BaselineLSTM,
+        BaselineLSTM,
         baseline_model,
         history_baseline,
         train_loader,
@@ -491,7 +494,7 @@ def _(mo):
 
 @app.cell
 def _(
-    _BaselineLSTM,
+    BaselineLSTM,
     INPUT_SIZE,
     HIDDEN_SIZE,
     NUM_LAYERS,
@@ -505,7 +508,7 @@ def _(
 ):
     # ── Train with NSE + log-NSE loss ─────────────────────────────────────
     torch.manual_seed(42)
-    nse_model = _BaselineLSTM(INPUT_SIZE, HIDDEN_SIZE, NUM_LAYERS, output_size=1)
+    nse_model = BaselineLSTM(INPUT_SIZE, HIDDEN_SIZE, NUM_LAYERS, output_size=1)
 
     _optimizer_nse = torch.optim.Adam(nse_model.parameters(), lr=1e-3)
     nse_loss_fn = NSELoss(alpha=0.5)
@@ -603,7 +606,7 @@ def _(mo):
 
 @app.cell
 def _(
-    _BaselineLSTM,
+    BaselineLSTM,
     INPUT_SIZE,
     HIDDEN_SIZE,
     NUM_LAYERS,
@@ -621,7 +624,7 @@ def _(
 
     # ── Build quantile model (same LSTM, wider output) ────────────────────
     torch.manual_seed(42)
-    quantile_model = _BaselineLSTM(
+    quantile_model = BaselineLSTM(
         INPUT_SIZE, HIDDEN_SIZE, NUM_LAYERS,
         output_size=N_QUANTILES,  # <-- the only architectural change
     )
@@ -694,9 +697,7 @@ def _(
         with torch.no_grad():
             for _i in range(0, len(X), batch_size):
                 _batch = torch.tensor(X[_i:_i + batch_size], dtype=torch.float32).to(device)
-                # Models expect (X, static) -- pass dummy static
-                _s = torch.zeros(_batch.size(0), 1, device=device)
-                _out = model(_batch, _s).cpu().numpy()
+                _out = model(_batch).cpu().numpy()
                 _preds.append(_out)
         return np.concatenate(_preds)
 

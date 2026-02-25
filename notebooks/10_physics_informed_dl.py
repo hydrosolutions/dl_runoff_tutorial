@@ -86,8 +86,6 @@ def _():
     # Project utilities
     from src.training import get_device, PhysicsInformedLoss
     from src.metrics import nse, rmse, pbias, water_balance_error, compute_all_metrics
-    from src.visualization import set_hydro_style, plot_training_curves
-
     # Reproducibility
     SEED = 42
     np.random.seed(SEED)
@@ -95,7 +93,11 @@ def _():
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(SEED)
 
-    set_hydro_style()
+    # Plotting defaults
+    plt.rcParams["figure.figsize"] = (10, 5)
+    plt.rcParams["figure.dpi"] = 100
+    import seaborn as sns
+    sns.set_style("whitegrid")
     device = get_device()
 
     print("All imports successful.")
@@ -368,9 +370,11 @@ def _(np, synth_data, torch):
     p_test, s_test = p_all[val_end:], s_all[val_end:]
 
     # Also keep raw (un-normalized) targets for evaluation
-    y_train_raw = targets_raw[SEQ_LEN : SEQ_LEN + train_end]
-    y_val_raw = targets_raw[SEQ_LEN + train_end : SEQ_LEN + val_end]
-    y_test_raw = targets_raw[SEQ_LEN + val_end : SEQ_LEN + len(y_test)]
+    # Each y[i] corresponds to targets_raw[i + SEQ_LEN - 1]
+    _raw_indices = np.arange(SEQ_LEN - 1, SEQ_LEN - 1 + len(y_all))
+    y_train_raw = targets_raw[_raw_indices[:train_end]]
+    y_val_raw = targets_raw[_raw_indices[train_end:val_end]]
+    y_test_raw = targets_raw[_raw_indices[val_end:]]
 
     # Convert to tensors
     X_train_t = torch.tensor(X_train)
@@ -1085,7 +1089,6 @@ def _(
 
     from src.models import LSTMRunoffModel
     # Re-initialize physics LSTM to start fresh
-    from src.training import PhysicsInformedLoss
     physics_lstm_model = StandardLSTM(input_size=3, hidden_size=64).to(device)
     _optimizer_p = torch.optim.Adam(physics_lstm_model.parameters(), lr=0.001)
     _scheduler_p = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -1495,24 +1498,24 @@ def _(
     # Mean precipitation over test sequences (for water balance)
     _p_test_mean = p_test[:len(bl_pred_raw)].mean(axis=1)
 
-    for name, pred in model_preds.items():
-        pred_clipped = pred[:len(obs_raw)]
-        metrics = compute_all_metrics(obs_raw, pred_clipped)
+    for _name, _pred in model_preds.items():
+        _pred_clipped = _pred[:len(obs_raw)]
+        _metrics = compute_all_metrics(obs_raw, _pred_clipped)
 
         # Additional physics-specific metrics
-        neg_frac = (pred_clipped < 0).mean() * 100
-        cum_q = np.cumsum(np.maximum(pred_clipped, 0))
-        cum_p = np.cumsum(_p_test_mean[:len(pred_clipped)])
+        _neg_frac = (_pred_clipped < 0).mean() * 100
+        _cum_q = np.cumsum(np.maximum(_pred_clipped, 0))
+        _cum_p = np.cumsum(_p_test_mean[:len(_pred_clipped)])
         # Max ratio of cumulative Q to cumulative P
-        wb_violation = np.max(cum_q / np.maximum(cum_p, 1e-6))
+        _wb_violation = np.max(_cum_q / np.maximum(_cum_p, 1e-6))
 
-        results[name] = {
-            "NSE": metrics["nse"],
-            "RMSE": metrics["rmse"],
-            "PBIAS (%)": metrics["pbias"],
-            "WB Error (%)": metrics["water_balance_error"],
-            "Neg. Flow (%)": neg_frac,
-            "Max cum(Q)/cum(P)": wb_violation,
+        results[_name] = {
+            "NSE": _metrics["nse"],
+            "RMSE": _metrics["rmse"],
+            "PBIAS (%)": _metrics["pbias"],
+            "WB Error (%)": _metrics["water_balance_error"],
+            "Neg. Flow (%)": _neg_frac,
+            "Max cum(Q)/cum(P)": _wb_violation,
         }
 
     results_df = pd.DataFrame(results).T
@@ -1544,9 +1547,9 @@ def _(model_preds, np, obs_raw, p_test, plt):
     _ax.plot(obs_raw, label="Observed", color="black", linewidth=1.5, alpha=0.8)
 
     _colors = ["#E69F00", "#56B4E9", "#009E73", "#CC79A7"]
-    for idx, (name, pred) in enumerate(model_preds.items()):
-        _pred_clip = pred[:len(obs_raw)]
-        _ax.plot(_pred_clip, label=name, color=_colors[idx],
+    for _idx, (_name, _pred) in enumerate(model_preds.items()):
+        _pred_clip = _pred[:len(obs_raw)]
+        _ax.plot(_pred_clip, label=_name, color=_colors[_idx],
                  linewidth=1.0, alpha=0.7, linestyle="--")
 
     _ax.set_ylabel("Discharge (mm/d)")
@@ -1565,11 +1568,11 @@ def _(model_preds, np, obs_raw, p_test, plt):
               obs_raw[_zoom_start:_zoom_end],
               label="Observed", color="black", linewidth=2.0)
 
-    for idx, (name, pred) in enumerate(model_preds.items()):
-        _pred_clip = pred[:len(obs_raw)]
+    for _idx, (_name, _pred) in enumerate(model_preds.items()):
+        _pred_clip = _pred[:len(obs_raw)]
         _ax2.plot(range(_zoom_start, _zoom_end),
                   _pred_clip[_zoom_start:_zoom_end],
-                  label=name, color=_colors[idx], linewidth=1.5, linestyle="--")
+                  label=_name, color=_colors[_idx], linewidth=1.5, linestyle="--")
 
     _ax2.set_ylabel("Discharge (mm/d)")
     _ax2.set_title(f"Zoom: Peak Flow Event (days {_zoom_start}-{_zoom_end})")
@@ -1584,10 +1587,10 @@ def _(model_preds, np, obs_raw, p_test, plt):
     _ax3.plot(_cum_p, label="Cumulative P", color="steelblue",
               linewidth=2.0, linestyle="-")
 
-    for idx, (name, pred) in enumerate(model_preds.items()):
-        _pred_clip = np.maximum(pred[:len(obs_raw)], 0)
+    for _idx, (_name, _pred) in enumerate(model_preds.items()):
+        _pred_clip = np.maximum(_pred[:len(obs_raw)], 0)
         _cum_q = np.cumsum(_pred_clip)
-        _ax3.plot(_cum_q, label=f"Cum. Q ({name})", color=_colors[idx],
+        _ax3.plot(_cum_q, label=f"Cum. Q ({_name})", color=_colors[_idx],
                   linewidth=1.2, linestyle="--")
 
     _ax3.set_xlabel("Time step")
@@ -1608,31 +1611,31 @@ def _(model_preds, np, obs_raw, plt):
     _fig, _axes = plt.subplots(1, 4, figsize=(16, 4))
     _colors = ["#E69F00", "#56B4E9", "#009E73", "#CC79A7"]
 
-    for idx, (name, pred) in enumerate(model_preds.items()):
-        _pred_clip = pred[:len(obs_raw)]
+    for _idx, (_name, _pred) in enumerate(model_preds.items()):
+        _pred_clip = _pred[:len(obs_raw)]
         _neg_mask = _pred_clip < 0
 
-        _axes[idx].scatter(
+        _axes[_idx].scatter(
             np.where(~_neg_mask)[0],
             _pred_clip[~_neg_mask],
-            s=2, alpha=0.3, color=_colors[idx], label="Positive"
+            s=2, alpha=0.3, color=_colors[_idx], label="Positive"
         )
         if _neg_mask.any():
-            _axes[idx].scatter(
+            _axes[_idx].scatter(
                 np.where(_neg_mask)[0],
                 _pred_clip[_neg_mask],
                 s=8, color="red", label="NEGATIVE", zorder=5
             )
 
-        _axes[idx].axhline(0, color="black", linewidth=0.8, linestyle="--")
-        _axes[idx].set_title(
-            f"{name}\nNeg: {_neg_mask.mean()*100:.1f}%",
+        _axes[_idx].axhline(0, color="black", linewidth=0.8, linestyle="--")
+        _axes[_idx].set_title(
+            f"{_name}\nNeg: {_neg_mask.mean()*100:.1f}%",
             fontsize=10
         )
-        _axes[idx].set_ylabel("Q (mm/d)" if idx == 0 else "")
-        _axes[idx].set_xlabel("Time step")
-        _axes[idx].legend(fontsize=8)
-        _axes[idx].grid(True, alpha=0.3)
+        _axes[_idx].set_ylabel("Q (mm/d)" if _idx == 0 else "")
+        _axes[_idx].set_xlabel("Time step")
+        _axes[_idx].legend(fontsize=8)
+        _axes[_idx].grid(True, alpha=0.3)
 
     plt.suptitle("Negative Flow Check (red = physically impossible)", fontsize=12)
     plt.tight_layout()
@@ -1659,14 +1662,14 @@ def _(baseline_history, mc_lstm_history, multitask_history, physics_history, plt
         ("MC-LSTM", mc_lstm_history),
     ]
 
-    for idx, (name, hist) in enumerate(_histories):
-        _ax = _axes[idx // 2, idx % 2]
-        _epochs = range(1, len(hist["train_loss"]) + 1)
-        _ax.plot(_epochs, hist["train_loss"], label="Train", linewidth=1.5)
-        _ax.plot(_epochs, hist["val_loss"], label="Validation", linewidth=1.5, linestyle="--")
+    for _idx, (_name, _hist) in enumerate(_histories):
+        _ax = _axes[_idx // 2, _idx % 2]
+        _epochs = range(1, len(_hist["train_loss"]) + 1)
+        _ax.plot(_epochs, _hist["train_loss"], label="Train", linewidth=1.5)
+        _ax.plot(_epochs, _hist["val_loss"], label="Validation", linewidth=1.5, linestyle="--")
         _ax.set_xlabel("Epoch")
         _ax.set_ylabel("Loss")
-        _ax.set_title(name)
+        _ax.set_title(_name)
         _ax.legend()
         _ax.grid(True, alpha=0.3)
         _ax.set_yscale("log")

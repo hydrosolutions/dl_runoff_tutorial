@@ -230,6 +230,8 @@ def train_model(
     """
     # Setup
     model = model.to(device)
+    if isinstance(loss_fn, nn.Module):
+        loss_fn = loss_fn.to(device)
     checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir else Path("models/saved")
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_path = checkpoint_dir / "best_model.pt"

@@ -91,9 +91,11 @@ def _():
         compare_models,
         bootstrap_confidence_intervals,
     )
-    from src.visualization import set_hydro_style
-
-    set_hydro_style()
+    # Plotting defaults
+    plt.rcParams["figure.figsize"] = (10, 5)
+    plt.rcParams["figure.dpi"] = 100
+    import seaborn as sns
+    sns.set_style("whitegrid")
     np.random.seed(42)
 
     # Paths

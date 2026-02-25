@@ -72,16 +72,29 @@ def _():
         wilcoxon_test,
         best_model_per_basin,
     )
-    from src.visualization import (
-        set_hydro_style,
-        plot_hydrograph_comparison,
-        plot_fdc_comparison,
-        plot_scatter,
-        plot_radar_chart,
-        plot_metric_boxplots,
-    )
+    try:
+        from src.visualization import (
+            plot_hydrograph_comparison,
+            plot_fdc_comparison,
+            plot_scatter,
+            plot_radar_chart,
+            plot_metric_boxplots,
+        )
+    except ImportError:
+        # Stubs -- these will be implemented when NB14 is developed
+        plot_hydrograph_comparison = None
+        plot_fdc_comparison = None
+        plot_scatter = None
+        plot_radar_chart = None
+        plot_metric_boxplots = None
+        print("Warning: src.visualization functions not yet implemented. "
+              "Some plots in this notebook will be skipped.")
 
-    set_hydro_style()
+    # Plotting defaults
+    plt.rcParams["figure.figsize"] = (10, 5)
+    plt.rcParams["figure.dpi"] = 100
+    import seaborn as sns
+    sns.set_style("whitegrid")
     np.random.seed(42)
 
     PROJECT_ROOT = Path(__file__).parent.parent
