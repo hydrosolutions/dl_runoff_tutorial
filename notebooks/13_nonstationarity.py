@@ -259,9 +259,9 @@ def _(model_predictions, np, pd, plt, available_models):
     if not hasattr(_axes, "__len__"):
         _axes = [_axes]
 
-    for idx, bid in enumerate(_basins[:3]):
-        _sub = _annual[_annual["basin_id"] == bid]
-        ax = _axes[idx]
+    for _idx, _bid in enumerate(_basins[:3]):
+        _sub = _annual[_annual["basin_id"] == _bid]
+        ax = _axes[_idx]
         ax.plot(_sub["year"], _sub["observed"], "o-", markersize=4,
                 label="Annual mean Q")
         # Linear trend
@@ -270,9 +270,9 @@ def _(model_predictions, np, pd, plt, available_models):
         ax.plot(_sub["year"], _p(_sub["year"]), "r--", linewidth=2,
                 label=f"Trend: {_z[0]:+.4f} mm/d per year")
         ax.set_xlabel("Year")
-        if idx == 0:
+        if _idx == 0:
             ax.set_ylabel("Mean Annual Q (mm/d)")
-        ax.set_title(f"Basin: {bid}")
+        ax.set_title(f"Basin: {_bid}")
         ax.legend(fontsize=8)
 
     _fig.suptitle("Annual Mean Discharge Trends", fontsize=14, y=1.02)
@@ -289,9 +289,11 @@ def _(model_predictions, np, pd, plt, available_models):
     # 3b. Moving-window statistics (10-year rolling mean and std)
     # ======================================================================
 
-    _ref_df2 = model_predictions[available_models[0]].copy()
+    # Use the model with the most data for rolling statistics
+    _best_model = max(available_models, key=lambda m: len(model_predictions[m]))
+    _ref_df2 = model_predictions[_best_model].copy()
     _ref_df2["date"] = pd.to_datetime(_ref_df2["date"])
-    _ref_df2 = _ref_df2.set_index("date")
+    _ref_df2 = _ref_df2.sort_values(["basin_id", "date"]).set_index("date")
 
     _basins2 = _ref_df2["basin_id"].unique()[:3]
 
@@ -300,24 +302,28 @@ def _(model_predictions, np, pd, plt, available_models):
     if _axes2.ndim == 1:
         _axes2 = _axes2.reshape(-1, 1)
 
-    _window = 365 * 3  # 3-year rolling window
+    # Adaptive window: use 1-year rolling if data is short, 3-year if long
+    _per_basin_len = len(_ref_df2) // max(len(_basins2), 1)
+    _window = min(365 * 3, _per_basin_len // 3)  # at most 1/3 of data
+    _window = max(_window, 30)  # at least 30 days
 
-    for col_idx, bid in enumerate(_basins2):
-        _sub = _ref_df2[_ref_df2["basin_id"] == bid]["observed"]
+    for _col_idx, _bid in enumerate(_basins2):
+        _sub = _ref_df2[_ref_df2["basin_id"] == _bid]["observed"]
         _rolling_mean = _sub.rolling(_window, min_periods=_window // 2).mean()
         _rolling_std = _sub.rolling(_window, min_periods=_window // 2).std()
 
         # Rolling mean
-        _axes2[0, col_idx].plot(_sub.index, _rolling_mean, color="steelblue",
+        _axes2[0, _col_idx].plot(_sub.index, _rolling_mean, color="steelblue",
                                 linewidth=2)
-        _axes2[0, col_idx].set_title(f"{bid}: Rolling Mean (3-yr)")
-        _axes2[0, col_idx].set_ylabel("Q (mm/d)" if col_idx == 0 else "")
+        _win_label = f"{_window // 365}-yr" if _window >= 365 else f"{_window}-day"
+        _axes2[0, _col_idx].set_title(f"{_bid}: Rolling Mean ({_win_label})")
+        _axes2[0, _col_idx].set_ylabel("Q (mm/d)" if _col_idx == 0 else "")
 
         # Rolling std
-        _axes2[1, col_idx].plot(_sub.index, _rolling_std, color="darkorange",
+        _axes2[1, _col_idx].plot(_sub.index, _rolling_std, color="darkorange",
                                 linewidth=2)
-        _axes2[1, col_idx].set_title(f"{bid}: Rolling Std (3-yr)")
-        _axes2[1, col_idx].set_ylabel("Std Q (mm/d)" if col_idx == 0 else "")
+        _axes2[1, _col_idx].set_title(f"{_bid}: Rolling Std ({_win_label})")
+        _axes2[1, _col_idx].set_ylabel("Std Q (mm/d)" if _col_idx == 0 else "")
 
     _fig2.suptitle("Moving-Window Statistics Reveal Non-Stationarity", fontsize=14,
                    y=1.02)
@@ -467,15 +473,13 @@ def _(compute_all_metrics, model_predictions, np, pd, plt, available_models):
     # 5. Retrain a simple model on progressively older windows
     # ======================================================================
 
-    from sklearn.linear_model import LinearRegression
+    from sklearn.linear_model import LinearRegression as _LinearRegression
 
-    _ref = model_predictions[available_models[0]].copy()
+    # Use the model with the most data for the robustness experiment
+    _best_model = max(available_models, key=lambda m: len(model_predictions[m]))
+    _ref = model_predictions[_best_model].copy()
     _ref["date"] = pd.to_datetime(_ref["date"])
-    _ref = _ref.sort_values(["basin_id", "date"])
-
-    # Get the latest 3 years as fixed test set
-    _test_start = _ref["date"].max() - pd.Timedelta(days=365 * 3)
-    _test_mask = _ref["date"] >= _test_start
+    _ref = _ref.sort_values(["basin_id", "date"]).reset_index(drop=True)
 
     # We will use a simple feature: day-of-year and lagged observed values
     _ref["doy"] = _ref["date"].dt.dayofyear
@@ -485,22 +489,34 @@ def _(compute_all_metrics, model_predictions, np, pd, plt, available_models):
     _ref["obs_lag7"] = _ref.groupby("basin_id")["observed"].shift(7)
     _ref = _ref.dropna(subset=["obs_lag1", "obs_lag7"])
 
-    _feature_cols = ["doy_sin", "doy_cos", "obs_lag1", "obs_lag7"]
-    _test_data = _ref[_test_mask]
+    # Get the latest 1/4 of the data as fixed test set
+    _test_start = _ref["date"].max() - pd.Timedelta(
+        days=max((_ref["date"].max() - _ref["date"].min()).days // 4, 365)
+    )
+    _test_data = _ref[_ref["date"] >= _test_start]
 
-    # Define training windows of different "staleness"
-    _train_windows = [
-        ("Recent (0-3 yr gap)", _test_start - pd.Timedelta(days=365 * 3), _test_start),
-        ("Medium (3-6 yr gap)", _test_start - pd.Timedelta(days=365 * 6),
-         _test_start - pd.Timedelta(days=365 * 3)),
-        ("Old (6-10 yr gap)", _test_start - pd.Timedelta(days=365 * 10),
-         _test_start - pd.Timedelta(days=365 * 6)),
-        ("Very old (10-15 yr gap)", _test_start - pd.Timedelta(days=365 * 15),
-         _test_start - pd.Timedelta(days=365 * 10)),
+    _feature_cols = ["doy_sin", "doy_cos", "obs_lag1", "obs_lag7"]
+
+    # Define training windows based on available data span
+    _data_start = _ref["date"].min()
+    _total_years = (_test_start - _data_start).days / 365.25
+
+    # Build windows that fit within the available data
+    _train_windows = []
+    _gap_sizes = [
+        ("Recent (0-25% gap)", 0.0, 0.25),
+        ("Medium (25-50% gap)", 0.25, 0.50),
+        ("Old (50-75% gap)", 0.50, 0.75),
+        ("Very old (75-100% gap)", 0.75, 1.0),
     ]
+    for _wlabel, _frac_start, _frac_end in _gap_sizes:
+        _w_end = _test_start - pd.Timedelta(days=_frac_start * _total_years * 365.25)
+        _w_start = _test_start - pd.Timedelta(days=_frac_end * _total_years * 365.25)
+        if _w_start >= _data_start:
+            _train_windows.append((_wlabel, _w_start, _w_end))
 
     robustness_rows = []
-    for label, t_start, t_end in _train_windows:
+    for _label, t_start, t_end in _train_windows:
         _train = _ref[(_ref["date"] >= t_start) & (_ref["date"] < t_end)]
         if len(_train) < 30:
             continue
@@ -510,18 +526,18 @@ def _(compute_all_metrics, model_predictions, np, pd, plt, available_models):
         X_te = _test_data[_feature_cols].values
         y_te = _test_data["observed"].values
 
-        lr = LinearRegression()
-        lr.fit(X_tr, y_tr)
-        y_pred = np.maximum(lr.predict(X_te), 0.0)
+        _lr = _LinearRegression()
+        _lr.fit(X_tr, y_tr)
+        y_pred = np.maximum(_lr.predict(X_te), 0.0)
 
-        m = compute_all_metrics(y_te, y_pred)
+        _m = compute_all_metrics(y_te, y_pred)
         gap_days = (_test_start - t_end).days
         robustness_rows.append({
-            "window": label,
+            "window": _label,
             "gap_years": gap_days / 365.25,
-            "nse": m["nse"],
-            "kge": m["kge"],
-            "rmse": m["rmse"],
+            "nse": _m["nse"],
+            "kge": _m["kge"],
+            "rmse": _m["rmse"],
         })
 
     robustness_df = pd.DataFrame(robustness_rows)
@@ -569,8 +585,8 @@ def _(available_models, compute_all_metrics, model_predictions, np, pd, plt, sns
     # ======================================================================
 
     shift_rows = []
-    for mname in available_models:
-        _df = model_predictions[mname].copy()
+    for _mname in available_models:
+        _df = model_predictions[_mname].copy()
         _test = _df[_df["split"] == "test"].copy()
         if _test.empty:
             continue
@@ -584,13 +600,13 @@ def _(available_models, compute_all_metrics, model_predictions, np, pd, plt, sns
             _chunk = _test[mask]
             if len(_chunk) < 30:
                 continue
-            m = compute_all_metrics(_chunk["observed"].values,
-                                    _chunk["predicted"].values)
+            _m = compute_all_metrics(_chunk["observed"].values,
+                                     _chunk["predicted"].values)
             shift_rows.append({
-                "model": mname,
+                "model": _mname,
                 "period": period_label,
-                "nse": m["nse"],
-                "kge": m["kge"],
+                "nse": _m["nse"],
+                "kge": _m["kge"],
             })
 
     shift_df = pd.DataFrame(shift_rows)
@@ -792,12 +808,12 @@ def _(np, pd, plt):
     _q_te = 0.5 * _precip_te + 0.3 + rng_aug.normal(0, 0.5, n_te)
     _q_te = np.maximum(_q_te, 0)
 
-    from sklearn.linear_model import LinearRegression
+    from sklearn.linear_model import LinearRegression as _LinearRegression
 
     # Model A: train without augmentation
-    lr_no_aug = LinearRegression()
-    lr_no_aug.fit(_precip_tr.reshape(-1, 1), _q_tr)
-    _pred_no_aug = np.maximum(lr_no_aug.predict(_precip_te.reshape(-1, 1)), 0)
+    _lr_no_aug = _LinearRegression()
+    _lr_no_aug.fit(_precip_tr.reshape(-1, 1), _q_tr)
+    _pred_no_aug = np.maximum(_lr_no_aug.predict(_precip_te.reshape(-1, 1)), 0)
 
     # Model B: train with augmentation (add scaled versions of training data)
     _precip_aug = np.concatenate([
@@ -812,9 +828,9 @@ def _(np, pd, plt):
     ])
     _q_aug = np.maximum(_q_aug, 0)
 
-    lr_aug = LinearRegression()
-    lr_aug.fit(_precip_aug.reshape(-1, 1), _q_aug)
-    _pred_aug = np.maximum(lr_aug.predict(_precip_te.reshape(-1, 1)), 0)
+    _lr_aug = _LinearRegression()
+    _lr_aug.fit(_precip_aug.reshape(-1, 1), _q_aug)
+    _pred_aug = np.maximum(_lr_aug.predict(_precip_te.reshape(-1, 1)), 0)
 
     # Compare
     from src.metrics import nse as _nse_fn
@@ -874,34 +890,34 @@ def _(available_models, compute_all_metrics, model_predictions, np, pd, plt):
     # ======================================================================
 
     summary_rows = []
-    for mname in available_models:
-        _df = model_predictions[mname]
+    for _mname in available_models:
+        _df = model_predictions[_mname]
         _test = _df[_df["split"] == "test"]
         if _test.empty:
             continue
-        obs_arr = _test["observed"].values
-        pred_arr = _test["predicted"].values
-        m = compute_all_metrics(obs_arr, pred_arr)
+        _obs_arr = _test["observed"].values
+        _pred_arr = _test["predicted"].values
+        _m = compute_all_metrics(_obs_arr, _pred_arr)
 
         # Compute variability: rolling 1-year NSE std
         _test_copy = _test.copy()
         _test_copy["date"] = pd.to_datetime(_test_copy["date"])
         _test_copy["year"] = _test_copy["date"].dt.year
-        yearly_nse = []
-        for yr in _test_copy["year"].unique():
-            _yr_data = _test_copy[_test_copy["year"] == yr]
+        _yearly_nse = []
+        for _yr in _test_copy["year"].unique():
+            _yr_data = _test_copy[_test_copy["year"] == _yr]
             if len(_yr_data) > 30:
                 from src.metrics import nse as _nse_f
-                yearly_nse.append(_nse_f(_yr_data["observed"].values,
-                                          _yr_data["predicted"].values))
-        nse_std = np.std(yearly_nse) if len(yearly_nse) > 1 else np.nan
+                _yearly_nse.append(_nse_f(_yr_data["observed"].values,
+                                           _yr_data["predicted"].values))
+        _nse_std = np.std(_yearly_nse) if len(_yearly_nse) > 1 else np.nan
 
         summary_rows.append({
-            "Model": mname,
-            "NSE (test)": m["nse"],
-            "KGE (test)": m["kge"],
-            "PBIAS (%)": m["pbias"],
-            "NSE Yearly Std": nse_std,
+            "Model": _mname,
+            "NSE (test)": _m["nse"],
+            "KGE (test)": _m["kge"],
+            "PBIAS (%)": _m["pbias"],
+            "NSE Yearly Std": _nse_std,
         })
 
     robustness_summary = pd.DataFrame(summary_rows)

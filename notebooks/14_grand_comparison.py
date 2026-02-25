@@ -72,23 +72,13 @@ def _():
         wilcoxon_test,
         best_model_per_basin,
     )
-    try:
-        from src.visualization import (
-            plot_hydrograph_comparison,
-            plot_fdc_comparison,
-            plot_scatter,
-            plot_radar_chart,
-            plot_metric_boxplots,
-        )
-    except ImportError:
-        # Stubs -- these will be implemented when NB14 is developed
-        plot_hydrograph_comparison = None
-        plot_fdc_comparison = None
-        plot_scatter = None
-        plot_radar_chart = None
-        plot_metric_boxplots = None
-        print("Warning: src.visualization functions not yet implemented. "
-              "Some plots in this notebook will be skipped.")
+    from src.visualization import (
+        plot_hydrograph_comparison,
+        plot_fdc_comparison,
+        plot_scatter,
+        plot_radar_chart,
+        plot_metric_boxplots,
+    )
 
     # Plotting defaults
     plt.rcParams["figure.figsize"] = (10, 5)
@@ -254,33 +244,33 @@ def _(MODEL_NAMES, all_predictions, compute_all_metrics, np, pd):
     metrics_rows = []
     per_basin_metrics = {}  # model -> DataFrame indexed by basin_id
 
-    for mname in MODEL_NAMES:
-        df = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        df = all_predictions[_mname]
         test = df[df["split"] == "test"]
         if test.empty:
             continue
 
         # Overall metrics
-        obs = test["observed"].values
-        pred = test["predicted"].values
-        m = compute_all_metrics(obs, pred)
-        m["model"] = mname
-        m["n_basins"] = test["basin_id"].nunique()
-        m["n_test_samples"] = len(test)
-        metrics_rows.append(m)
+        _obs = test["observed"].values
+        _pred = test["predicted"].values
+        _m = compute_all_metrics(_obs, _pred)
+        _m["model"] = _mname
+        _m["n_basins"] = test["basin_id"].nunique()
+        _m["n_test_samples"] = len(test)
+        metrics_rows.append(_m)
 
         # Per-basin metrics
         basin_rows = []
-        for bid in test["basin_id"].unique():
-            bdf = test[test["basin_id"] == bid]
-            if len(bdf) < 30:
+        for _bid in test["basin_id"].unique():
+            _bdf = test[test["basin_id"] == _bid]
+            if len(_bdf) < 30:
                 continue
-            bm = compute_all_metrics(bdf["observed"].values, bdf["predicted"].values)
-            bm["basin_id"] = bid
-            bm["model"] = mname
+            bm = compute_all_metrics(_bdf["observed"].values, _bdf["predicted"].values)
+            bm["basin_id"] = _bid
+            bm["model"] = _mname
             basin_rows.append(bm)
         if basin_rows:
-            per_basin_metrics[mname] = pd.DataFrame(basin_rows)
+            per_basin_metrics[_mname] = pd.DataFrame(basin_rows)
 
     metrics_table = pd.DataFrame(metrics_rows).set_index("model")
 
@@ -331,8 +321,8 @@ def _(
     # ======================================================================
 
     ci_rows = []
-    for mname in MODEL_NAMES:
-        _test = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        _test = all_predictions[_mname]
         _test = _test[_test["split"] == "test"]
         if _test.empty:
             continue
@@ -343,7 +333,7 @@ def _(
             ci=0.95,
         )
         ci_rows.append({
-            "Model": mname,
+            "Model": _mname,
             "NSE": f"{ci['nse_mean']:.3f} [{ci['nse_lower']:.3f}, {ci['nse_upper']:.3f}]",
             "KGE": f"{ci['kge_mean']:.3f} [{ci['kge_lower']:.3f}, {ci['kge_upper']:.3f}]",
         })
@@ -359,9 +349,9 @@ def _(
     if N_MODELS >= 2 and len(per_basin_metrics) >= 2:
         # Build a matrix: basin x model NSE
         _all_basin_nse = {}
-        for mname, bdf in per_basin_metrics.items():
-            _all_basin_nse[mname] = bdf.set_index("basin_id")["nse"]
-        _nse_matrix = pd.DataFrame(_all_basin_nse).dropna()
+        for _mname, _bdf in per_basin_metrics.items():
+            _all_basin_nse[_mname] = _bdf.set_index("basin_id")["nse"]
+        _nse_matrix = pd.DataFrame(_all_basin_nse).dropna(thresh=2)
 
         if len(_nse_matrix) >= 3:
             # Pairwise Wilcoxon p-value matrix
@@ -376,12 +366,16 @@ def _(
             for i in range(_n):
                 for j in range(i + 1, _n):
                     try:
-                        result = wilcoxon_test(
-                            _nse_matrix[_models_for_test[i]].values,
-                            _nse_matrix[_models_for_test[j]].values,
-                        )
-                        p_value_matrix.iloc[i, j] = result["p_value"]
-                        p_value_matrix.iloc[j, i] = result["p_value"]
+                        # Only compare on basins where both models have values
+                        _pair = _nse_matrix[[_models_for_test[i],
+                                             _models_for_test[j]]].dropna()
+                        if len(_pair) >= 3:
+                            result = wilcoxon_test(
+                                _pair.iloc[:, 0].values,
+                                _pair.iloc[:, 1].values,
+                            )
+                            p_value_matrix.iloc[i, j] = result["p_value"]
+                            p_value_matrix.iloc[j, i] = result["p_value"]
                     except ValueError:
                         pass  # Insufficient non-tied pairs
 
@@ -433,10 +427,11 @@ def _(MODEL_NAMES, np, pd, per_basin_metrics, plt, sns):
 
     if len(per_basin_metrics) >= 2:
         # Build basin x model NSE matrix
+        # Use dropna(thresh=2) to keep basins with at least 2 models
         _basin_nse = {}
-        for mname, bdf in per_basin_metrics.items():
-            _basin_nse[mname] = bdf.set_index("basin_id")["nse"]
-        _basin_df = pd.DataFrame(_basin_nse).dropna()
+        for _mname, _bdf in per_basin_metrics.items():
+            _basin_nse[_mname] = _bdf.set_index("basin_id")["nse"]
+        _basin_df = pd.DataFrame(_basin_nse).dropna(thresh=2)
 
         if not _basin_df.empty:
             _basin_df["best_model"] = _basin_df.idxmax(axis=1)
@@ -457,8 +452,9 @@ def _(MODEL_NAMES, np, pd, per_basin_metrics, plt, sns):
             _axes_wins[0].set_title("Best Model per Basin (NSE)")
 
             # Box plot of per-basin NSE by model
-            _melted = _basin_df[MODEL_NAMES].melt(var_name="Model", value_name="NSE")
-            _melted = _melted[_melted["Model"].isin(MODEL_NAMES)]
+            _models_in_df = [m for m in MODEL_NAMES if m in _basin_df.columns]
+            _melted = _basin_df[_models_in_df].melt(var_name="Model", value_name="NSE")
+            _melted = _melted.dropna()
             sns.boxplot(data=_melted, x="Model", y="NSE", ax=_axes_wins[1],
                         palette="colorblind")
             _axes_wins[1].set_title("Per-Basin NSE Distribution")
@@ -497,33 +493,33 @@ def _(MODEL_NAMES, all_predictions, compute_all_metrics, np, pd, plt, sns):
     # ======================================================================
 
     regime_rows = []
-    for mname in MODEL_NAMES:
-        _test = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        _test = all_predictions[_mname]
         _test = _test[_test["split"] == "test"]
         if _test.empty:
             continue
-        obs = _test["observed"].values
-        pred = _test["predicted"].values
+        _obs = _test["observed"].values
+        _pred = _test["predicted"].values
 
         # Define flow thresholds based on observed percentiles
-        q10 = np.percentile(obs, 10)
-        q90 = np.percentile(obs, 90)
+        q10 = np.percentile(_obs, 10)
+        q90 = np.percentile(_obs, 90)
 
         for regime_name, mask in [
-            ("Low flow (<P10)", obs <= q10),
-            ("Mid flow (P10-P90)", (obs > q10) & (obs <= q90)),
-            ("High flow (>P90)", obs > q90),
+            ("Low flow (<P10)", _obs <= q10),
+            ("Mid flow (P10-P90)", (_obs > q10) & (_obs <= q90)),
+            ("High flow (>P90)", _obs > q90),
         ]:
             if mask.sum() < 10:
                 continue
-            m = compute_all_metrics(obs[mask], pred[mask])
+            _m = compute_all_metrics(_obs[mask], _pred[mask])
             regime_rows.append({
-                "model": mname,
+                "model": _mname,
                 "regime": regime_name,
-                "nse": m["nse"],
-                "kge": m["kge"],
-                "rmse": m["rmse"],
-                "pbias": m["pbias"],
+                "nse": _m["nse"],
+                "kge": _m["kge"],
+                "rmse": _m["rmse"],
+                "pbias": _m["pbias"],
             })
 
     regime_df = pd.DataFrame(regime_rows)
@@ -578,8 +574,8 @@ def _(MODEL_NAMES, all_predictions, compute_all_metrics, np, pd, plt, sns):
     # ======================================================================
 
     nonstat_rows = []
-    for mname in MODEL_NAMES:
-        _test = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        _test = all_predictions[_mname]
         _test = _test[_test["split"] == "test"].copy()
         if _test.empty:
             continue
@@ -593,13 +589,13 @@ def _(MODEL_NAMES, all_predictions, compute_all_metrics, np, pd, plt, sns):
             _chunk = _test[date_mask]
             if len(_chunk) < 30:
                 continue
-            m = compute_all_metrics(_chunk["observed"].values,
-                                    _chunk["predicted"].values)
+            _m = compute_all_metrics(_chunk["observed"].values,
+                                     _chunk["predicted"].values)
             nonstat_rows.append({
-                "model": mname,
+                "model": _mname,
                 "period": label,
-                "nse": m["nse"],
-                "kge": m["kge"],
+                "nse": _m["nse"],
+                "kge": _m["kge"],
             })
 
     nonstat_df = pd.DataFrame(nonstat_rows)
@@ -664,28 +660,28 @@ def _(MODEL_NAMES, N_MODELS, metrics_table, np, plt, plot_radar_chart):
         if "pbias" in metrics_table.columns:
             _metric_labels.append("1-norm(|PBIAS|)")
 
-        for mname in MODEL_NAMES:
-            if mname not in metrics_table.index:
+        for _mname in MODEL_NAMES:
+            if _mname not in metrics_table.index:
                 continue
             vals = []
-            for m in _available_radar:
-                v = metrics_table.loc[mname, m]
+            for _m in _available_radar:
+                v = metrics_table.loc[_mname, _m]
                 # Clip to [0, 1] for radar display
                 vals.append(max(0, min(1, v)))
 
             if "rmse" in metrics_table.columns:
                 _rmse_vals = metrics_table["rmse"]
-                _norm_rmse = (metrics_table.loc[mname, "rmse"] - _rmse_vals.min()) / (
+                _norm_rmse = (metrics_table.loc[_mname, "rmse"] - _rmse_vals.min()) / (
                     _rmse_vals.max() - _rmse_vals.min() + 1e-8)
                 vals.append(max(0, 1 - _norm_rmse))
 
             if "pbias" in metrics_table.columns:
                 _pbias_vals = metrics_table["pbias"].abs()
-                _norm_pbias = (abs(metrics_table.loc[mname, "pbias"]) - _pbias_vals.min()) / (
+                _norm_pbias = (abs(metrics_table.loc[_mname, "pbias"]) - _pbias_vals.min()) / (
                     _pbias_vals.max() - _pbias_vals.min() + 1e-8)
                 vals.append(max(0, 1 - _norm_pbias))
 
-            _radar_data[mname] = vals
+            _radar_data[_mname] = vals
 
         fig_radar, ax_radar = plot_radar_chart(
             _radar_data,
@@ -706,17 +702,17 @@ def _(MODEL_NAMES, all_predictions, np, pd, plt, sns):
 
     # Per-basin NSE heatmap: basins (rows) x models (columns)
     _heatmap_data = {}
-    for mname in MODEL_NAMES:
-        _test = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        _test = all_predictions[_mname]
         _test = _test[_test["split"] == "test"]
         _basin_nse_list = {}
-        for bid in sorted(_test["basin_id"].unique()):
-            _bdf = _test[_test["basin_id"] == bid]
+        for _bid in sorted(_test["basin_id"].unique()):
+            _bdf = _test[_test["basin_id"] == _bid]
             if len(_bdf) > 30:
                 from src.metrics import nse as _nse_fn
-                _basin_nse_list[bid] = _nse_fn(_bdf["observed"].values,
-                                                _bdf["predicted"].values)
-        _heatmap_data[mname] = _basin_nse_list
+                _basin_nse_list[_bid] = _nse_fn(_bdf["observed"].values,
+                                                 _bdf["predicted"].values)
+        _heatmap_data[_mname] = _basin_nse_list
 
     _heatmap_df = pd.DataFrame(_heatmap_data)
 
@@ -758,11 +754,11 @@ def _(MODEL_NAMES, all_predictions, np, pd, plt, plot_fdc_comparison):
     _obs_fdc = _test_fdc[_test_fdc["basin_id"] == _first_basin]["observed"].values
 
     _pred_dict_fdc = {}
-    for mname in MODEL_NAMES:
-        _mdf = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        _mdf = all_predictions[_mname]
         _mdf = _mdf[(_mdf["split"] == "test") & (_mdf["basin_id"] == _first_basin)]
         if not _mdf.empty:
-            _pred_dict_fdc[mname] = _mdf["predicted"].values
+            _pred_dict_fdc[_mname] = _mdf["predicted"].values
 
     if _pred_dict_fdc:
         fig_fdc, ax_fdc = plot_fdc_comparison(_obs_fdc, _pred_dict_fdc)
@@ -788,14 +784,14 @@ def _(MODEL_NAMES, all_predictions, np, pd, plt, plot_hydrograph_comparison):
     _obs_hg = _basin_hg["observed"].values
 
     _preds_hg = {}
-    for mname in MODEL_NAMES:
-        _mdf_hg = all_predictions[mname]
+    for _mname in MODEL_NAMES:
+        _mdf_hg = all_predictions[_mname]
         _mdf_hg = _mdf_hg[(_mdf_hg["split"] == "test") &
                            (_mdf_hg["basin_id"] == _first_b)].copy()
         _mdf_hg["date"] = pd.to_datetime(_mdf_hg["date"])
         _mdf_hg = _mdf_hg.sort_values("date")
         if len(_mdf_hg) == len(_obs_hg):
-            _preds_hg[mname] = _mdf_hg["predicted"].values
+            _preds_hg[_mname] = _mdf_hg["predicted"].values
 
     if _preds_hg:
         fig_hg, ax_hg = plot_hydrograph_comparison(
