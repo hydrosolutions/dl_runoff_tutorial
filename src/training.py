@@ -388,8 +388,10 @@ class NSELoss(nn.Module):
 
     def _log_nse_loss(self, pred: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
         """1 - NSE computed in log space."""
-        log_pred = torch.log(pred + self.eps)
-        log_obs = torch.log(obs + self.eps)
+        # Clamp to non-negative before log to handle normalized data
+        # (which can contain negative values after z-score transform)
+        log_pred = torch.log(torch.clamp(pred, min=0.0) + self.eps)
+        log_obs = torch.log(torch.clamp(obs, min=0.0) + self.eps)
         ss_res = torch.sum((log_pred - log_obs) ** 2)
         ss_tot = torch.sum((log_obs - log_obs.mean()) ** 2)
         nse = 1.0 - ss_res / (ss_tot + 1e-10)
