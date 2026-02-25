@@ -230,7 +230,7 @@ def _(
 
         for _i in range(6):
             _bid = f"CH_{_i + 1:04d}"
-            _n = 365 * 8  # 8 years
+            _n = 365 * 20  # 20 years (must span train/val/test splits)
             _t = np.arange(_n, dtype=float)
 
             # Synthetic forcing
@@ -249,7 +249,7 @@ def _(
                 _storage *= 0.92
             _q = np.maximum(_q, 0.01)
 
-            _dates = pd.date_range("2008-01-01", periods=_n, freq="D")
+            _dates = pd.date_range("1995-01-01", periods=_n, freq="D")
             _df = pd.DataFrame(
                 {"precip": _precip, "temp": _temp, "pet": _pet, DEFAULT_TARGET: _q},
                 index=_dates,

@@ -160,6 +160,37 @@ Hydrologists with:
 
 ---
 
+## Appendix Notebooks: External Forcing Data
+
+> **Location**: `notebooks/A1_era5land_forcing.py`, `notebooks/A2_meteoswiss_open_data.py`
+> **Status**: Planned — implement after core NB01–15 are stable
+> **Rationale**: The core tutorial uses CAMELS-CH (MeteoSwiss-based) forcing
+> out of the box. These appendix notebooks teach users how to obtain their
+> own forcing data — ERA5-Land for global applicability, MeteoSwiss for
+> Swiss high-resolution work. Both use the same basins and models as the
+> core tutorial for direct comparison.
+
+### Notebook A1: ERA5-Land Forcing (`A1_era5land_forcing.py`)
+- [ ] Introduction: why external forcing? (new basins, other countries, operational use)
+- [ ] CDS API setup (account registration, `.cdsapirc`, `cdsapi` package)
+- [ ] Download ERA5-Land for a CAMELS-CH basin (P, T, SWE, soil moisture, radiation, wind)
+- [ ] Spatial extraction: catchment-averaged forcing from gridded data (~9 km)
+- [ ] Compare ERA5-Land vs CAMELS-CH (MeteoSwiss) forcing for same basin
+- [ ] Train LSTM on ERA5 inputs, evaluate vs MeteoSwiss-trained model
+- [ ] Discussion: reanalysis biases, resolution trade-offs
+- [ ] Guide for applying to any basin worldwide
+
+### Notebook A2: MeteoSwiss Open Data (`A2_meteoswiss_open_data.py`)
+- [ ] MeteoSwiss Open Data Platform overview (opened 2024)
+- [ ] API access and data download
+- [ ] Gridded products: RhiresD (1 km daily P), TabsD/TminD/TmaxD (2 km daily T)
+- [ ] Spatial extraction for CAMELS-CH catchments
+- [ ] Compare with CAMELS-CH packaged data (same upstream source, different processing)
+- [ ] Demonstrate extraction for arbitrary Swiss catchments (beyond CAMELS-CH)
+- [ ] When to use MeteoSwiss vs ERA5-Land (resolution, coverage, latency)
+
+---
+
 ## Phase 5: Polish & Distribution
 
 ### Documentation
@@ -210,6 +241,22 @@ Hydrologists with:
 - **pydrology adopted for NB04**: Using [`pydrology`](https://github.com/CooperBigFoot/pydrology) (Rust-backed, installed from git) for HBV-Light and GR6J-CemaNeige calibration. Lumped models are standard for CAMELS benchmarks (Kratzert et al. 2019). NB04 includes `HAS_PYDROLOGY` flag with synthetic fallback for environments where Rust toolchain is unavailable.
 - **Conceptual model as primary baseline**: HBV-Light (14 params) chosen over GR4J because it creates a pedagogical arc to NB12 (differentiable HBV in PyTorch). GR6J-CemaNeige included as brief optional comparison.
 - **Tutorial restructured to 15 notebooks**: Inserted NB04 (Conceptual Model Baseline) before XGBoost. Reframed XGBoost as "ML baseline" rather than "the scientific baseline." The fundamental question is now "Can DL outperform traditional hydrological models?" not just "Can DL beat tabular ML?"
+
+### 2026-02-25
+- **Meteorological forcing audit**: P, T (mean/min/max), PET are already used via
+  CAMELS-CH. SWE is available but ~44% missing — skip it as input feature.
+- **External forcing data strategy (Option 4)**:
+  - CAMELS-CH remains the default (works out of the box, no API needed)
+  - **Appendix A1** (`notebooks/A1_era5land_forcing.py`): ERA5-Land via CDS API —
+    globally transferable, teaches operational data access for any basin worldwide.
+  - **Appendix A2** (`notebooks/A2_meteoswiss_open_data.py`): MeteoSwiss Open Data
+    Platform (opened 2024) — Swiss high-quality gridded products (RhiresD 1 km P,
+    TabsD/TminD/TmaxD 2 km T). For Swiss users and personal learning.
+  - Both live in `notebooks/` alongside the core NB01–15. The `A` prefix sorts
+    them after NB15 and visually distinguishes them as supplementary.
+- **Follow-up tutorial plans created**: Sub-daily flood forecasting
+  (`planning/SUBDAILY_FORECASTING_PLAN.md`) and water quality prediction
+  (`planning/WATER_QUALITY_PLAN.md`).
 
 ### Key Analogies to Use
 - Loss function ↔ Objective function in calibration

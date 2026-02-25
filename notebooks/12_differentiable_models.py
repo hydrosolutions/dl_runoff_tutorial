@@ -297,8 +297,8 @@ def _(np, pd):
 
     print("Synthetic HBV catchment generated with KNOWN parameters:")
     print()
-    for k, v in true_params.items():
-        print(f"  {k:>6s} = {v:.2f}")
+    for _k, _v in true_params.items():
+        print(f"  {_k:>6s} = {_v:.2f}")
     print(f"\nData shape: {hbv_data.shape}")
     print(f"Date range: {hbv_data.index[0].date()} to {hbv_data.index[-1].date()}")
     return generate_hbv_synthetic, hbv_data, true_params
@@ -524,7 +524,7 @@ def _(nn, torch):
                 et_t = torch.min(et_t, torch.relu(available))
 
                 sm_t = soil_moisture[t - 1] + rain_plus_melt - recharge - et_t
-                sm_t = torch.clamp(sm_t, 0.0, FC)
+                sm_t = torch.min(torch.relu(sm_t), FC)
 
                 # --- Response routine ---
                 perc_actual = torch.min(PERC, upper_res[t - 1])
@@ -571,8 +571,8 @@ def _(nn, torch):
 
     print(f"Differentiable HBV model: {n_params} learnable parameters")
     print(f"\nInitial parameter values (before calibration):")
-    for k, v in diff_hbv.get_params().items():
-        print(f"  {k:>6s} = {v:.3f}")
+    for _k, _v in diff_hbv.get_params().items():
+        print(f"  {_k:>6s} = {_v:.3f}")
     return DifferentiableHBV, diff_hbv
 
 
@@ -628,7 +628,7 @@ def _(device, diff_hbv, hbv_data, np, plt, torch, true_params):
     # Training loop
     _n_epochs = 300
     _loss_history = []
-    _param_history = {k: [] for k in true_params.keys()}
+    _param_history = {_k: [] for _k in true_params.keys()}
 
     print("Calibrating Differentiable HBV via gradient descent...")
     print(f"  Training on days {_warmup} to {_train_n}")
@@ -663,8 +663,8 @@ def _(device, diff_hbv, hbv_data, np, plt, torch, true_params):
 
         # Track parameter evolution
         _current_params = diff_hbv.get_params()
-        for k in true_params.keys():
-            _param_history[k].append(_current_params[k])
+        for _k in true_params.keys():
+            _param_history[_k].append(_current_params[_k])
 
         if (_epoch + 1) % 50 == 0 or _epoch == 0:
             _nse_val = 1.0 - _loss.item()
@@ -699,9 +699,9 @@ def _(device, diff_hbv, hbv_data, np, plt, torch, true_params):
     print(f"  {'Param':>6s} | {'True':>8s} | {'Calibrated':>10s} | {'Error':>8s}")
     print(f"  {'-' * 42}")
     _final_params = diff_hbv.get_params()
-    for k in true_params.keys():
-        _err = abs(_final_params[k] - true_params[k])
-        print(f"  {k:>6s} | {true_params[k]:8.3f} | {_final_params[k]:10.3f} | {_err:8.3f}")
+    for _k in true_params.keys():
+        _err = abs(_final_params[_k] - true_params[_k])
+        print(f"  {_k:>6s} | {true_params[_k]:8.3f} | {_final_params[_k]:10.3f} | {_err:8.3f}")
     return nse_loss,
 
 
@@ -972,7 +972,7 @@ def _(nn, torch):
                 et_t = torch.min(et_t, torch.relu(available))
 
                 sm_t = soil_moisture[t - 1] + rain_plus_melt - recharge - et_t
-                sm_t = torch.clamp(sm_t, 0.0, FC)
+                sm_t = torch.min(torch.relu(sm_t), FC)
 
                 # --- Response routine (same as standard HBV) ---
                 perc_actual = torch.min(PERC, upper_res[t - 1])
@@ -1090,11 +1090,11 @@ def _(device, hbv_data, hybrid_hbv, nse_loss, np, plt, torch, true_params):
     # Print calibrated HBV parameters
     print("\nCalibrated HBV parameters (Hybrid model):")
     _h_params = hybrid_hbv.get_params()
-    for k in true_params.keys():
-        if k in _h_params:
-            print(f"  {k:>6s} = {_h_params[k]:.3f}  (true: {true_params[k]:.3f})")
-        elif k == "LP":
-            print(f"  {k:>6s} = [absorbed into ET neural network]")
+    for _k in true_params.keys():
+        if _k in _h_params:
+            print(f"  {_k:>6s} = {_h_params[_k]:.3f}  (true: {true_params[_k]:.3f})")
+        elif _k == "LP":
+            print(f"  {_k:>6s} = [absorbed into ET neural network]")
     return
 
 
