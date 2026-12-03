@@ -33,6 +33,9 @@ env/
 # Marimo session files
 __marimo__/
 
+# MyST site output
+/_build/
+
 # Data files
 data/raw/*
 data/processed/*

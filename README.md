@@ -9,8 +9,13 @@ meteorology, including the target day's inputs. The Nepal exercise implements a
 one-day-ahead forecast with an explicit information cutoff and a persistence
 baseline.
 
-Read the [GitBook course](book/README.md) alongside the interactive notebooks.
-You can also [launch the first session in Binder](book/binder.md).
+**[Read the tutorial online](https://hydrosolutions.github.io/dl_runoff_tutorial/)**.
+
+[![Launch in Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/hydrosolutions/dl_runoff_tutorial/main?urlpath=runoff-intro%2F)
+
+The badge opens Notebook 01 in your browser. The
+[Binder launch page](book/binder.md) also links directly to the regression
+lesson and the Nepal forecast exercise.
 
 ## Quick start
 

@@ -1,0 +1,24 @@
+version: 1
+project:
+  title: Deep Learning for Runoff Forecasting
+  github: hydrosolutions/dl_runoff_tutorial
+  toc:
+    - file: book/README.md
+    - title: First session
+      children:
+        - file: book/setup.md
+        - file: book/binder.md
+        - file: book/regression.md
+        - file: book/nepal.md
+    - title: Core modelling
+      children:
+        - file: book/data.md
+        - file: book/models.md
+        - file: book/evaluation.md
+    - title: Extensions and practice
+      children:
+        - file: book/extensions.md
+        - file: book/practice.md
+site:
+  title: Deep Learning for Runoff Forecasting
+  template: https://github.com/jupyter-book/myst-theme/releases/download/myst-to-react%401.4.1/book-theme.zip
