@@ -36,6 +36,12 @@ jobs:
         env:
           BASE_URL: ${{ steps.pages.outputs.base_path }}
         run: npx --yes --package=mystmd@1.7.0 myst build --html
+      - name: Set public sitemap URLs
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          # MyST renders these files using its local preview origin.
+          sed -Ei "s|http://localhost:[0-9]+|${PAGES_URL%/}|g" _build/html/robots.txt _build/html/sitemap.xml
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
