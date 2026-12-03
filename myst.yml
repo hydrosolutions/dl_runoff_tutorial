@@ -2,6 +2,11 @@ version: 1
 project:
   title: Deep Learning for Runoff Forecasting
   github: hydrosolutions/dl_runoff_tutorial
+  jupyter:
+    binder:
+      repo: hydrosolutions/dl_runoff_tutorial
+      ref: main
+    kernelName: python3
   toc:
     - file: book/README.md
     - title: First session
@@ -23,41 +28,41 @@ project:
       children:
         - file: book/data.md
           children:
-            - file: book/notebooks/03_data_preparation.ipynb
+            - file: book/notebooks/03_data_preparation.md
               title: Notebook 03 · Data preparation
         - file: book/models.md
           children:
-            - file: book/notebooks/04_conceptual_model_baseline.ipynb
+            - file: book/notebooks/04_conceptual_model_baseline.md
               title: Notebook 04 · HBV-Light
-            - file: book/notebooks/05_xgboost_baseline.ipynb
+            - file: book/notebooks/05_xgboost_baseline.md
               title: Notebook 05 · XGBoost
-            - file: book/notebooks/06_lstm_from_scratch.ipynb
+            - file: book/notebooks/06_lstm_from_scratch.md
               title: Notebook 06 · LSTM
         - file: book/evaluation.md
           children:
-            - file: book/notebooks/07_evaluation_deep_dive.ipynb
+            - file: book/notebooks/07_evaluation_deep_dive.md
               title: Notebook 07 · Evaluation
-            - file: book/notebooks/14_grand_comparison.ipynb
+            - file: book/notebooks/14_grand_comparison.md
               title: Notebook 14 · Model comparison
     - title: Extensions and practice
       children:
         - file: book/extensions.md
           children:
-            - file: book/notebooks/08_tft_and_tide.ipynb
+            - file: book/notebooks/08_tft_and_tide.md
               title: Notebook 08 · TFT and TiDE
-            - file: book/notebooks/09_tsmixer_and_mamba.ipynb
+            - file: book/notebooks/09_tsmixer_and_mamba.md
               title: Notebook 09 · TSMixer and Mamba
-            - file: book/notebooks/10_physics_informed_dl.ipynb
+            - file: book/notebooks/10_physics_informed_dl.md
               title: Notebook 10 · Physics-informed deep learning
-            - file: book/notebooks/11_probabilistic_forecasting.ipynb
+            - file: book/notebooks/11_probabilistic_forecasting.md
               title: Notebook 11 · Probabilistic forecasting
-            - file: book/notebooks/12_differentiable_models.ipynb
+            - file: book/notebooks/12_differentiable_models.md
               title: Notebook 12 · Differentiable models
         - file: book/practice.md
           children:
-            - file: book/notebooks/13_nonstationarity.ipynb
+            - file: book/notebooks/13_nonstationarity.md
               title: Notebook 13 · Nonstationarity
-            - file: book/notebooks/15_practical_guide.ipynb
+            - file: book/notebooks/15_practical_guide.md
               title: Notebook 15 · Practical guide
 site:
   title: Deep Learning for Runoff Forecasting

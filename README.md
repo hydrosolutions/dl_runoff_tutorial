@@ -13,9 +13,9 @@ baseline.
 
 [![Launch in Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/hydrosolutions/dl_runoff_tutorial/main?urlpath=runoff-intro%2F)
 
-The badge opens Notebook 01 in your browser. The
-[Binder launch page](book/binder.md) also links directly to the regression
-lesson and the Nepal forecast exercise.
+The badge opens the marimo editor for Notebook 01. You can also run the
+three first-session notebooks directly on the tutorial site.
+[Browser execution guide](https://hydrosolutions.github.io/dl_runoff_tutorial/binder/)
 
 ## Quick start
 

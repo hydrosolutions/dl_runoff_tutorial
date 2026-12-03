@@ -6,11 +6,11 @@ record and baseline for a core run. Read the notebooks below or use
 
 | If you want to explore | Notebook | What to compare |
 | --- | --- | --- |
-| Attention and dense encoders | [08 · TFT and TiDE](notebooks/08_tft_and_tide.ipynb) | The default PyTorch demonstrations and what the notebook says about the full architectures |
-| MLP mixing and state-space models | [09 · TSMixer and Mamba](notebooks/09_tsmixer_and_mamba.ipynb) | Which input windows and dates each implementation scores |
-| Physical constraints | [10 · Physics-informed deep learning](notebooks/10_physics_informed_dl.ipynb) | How the example represents or penalizes water-balance errors |
-| Quantile prediction | [11 · Probabilistic forecasting](notebooks/11_probabilistic_forecasting.ipynb) | Observed frequency below each predicted quantile, interval coverage and width |
-| Conceptual processes in a trainable model | [12 · Differentiable models](notebooks/12_differentiable_models.ipynb) | A differentiable HBV-style example and the processes or parameters it represents |
+| Attention and dense encoders | [08 · TFT and TiDE](notebooks/08_tft_and_tide.md) | The default PyTorch demonstrations and what the notebook says about the full architectures |
+| MLP mixing and state-space models | [09 · TSMixer and Mamba](notebooks/09_tsmixer_and_mamba.md) | Which input windows and dates each implementation scores |
+| Physical constraints | [10 · Physics-informed deep learning](notebooks/10_physics_informed_dl.md) | How the example represents or penalizes water-balance errors |
+| Quantile prediction | [11 · Probabilistic forecasting](notebooks/11_probabilistic_forecasting.md) | Observed frequency below each predicted quantile, interval coverage and width |
+| Conceptual processes in a trainable model | [12 · Differentiable models](notebooks/12_differentiable_models.md) | A differentiable HBV-style example and the processes or parameters it represents |
 
 ## Read a central prediction interval
 

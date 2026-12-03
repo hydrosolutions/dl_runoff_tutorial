@@ -5,8 +5,8 @@ a comparison across years. Notebook 13 applies one early/late cutoff on
 test dates shared by the models. It also illustrates how to train on older
 windows while keeping the test window fixed.
 
-[Notebook 13 · Nonstationarity](notebooks/13_nonstationarity.ipynb) ·
-[Notebook 15 · Practical guide](notebooks/15_practical_guide.ipynb)
+[Notebook 13 · Nonstationarity](notebooks/13_nonstationarity.md) ·
+[Notebook 15 · Practical guide](notebooks/15_practical_guide.md)
 
 ## Investigate a change in skill
 

@@ -11,9 +11,14 @@ they know.
 2. [Notebook 02 · From regression to neural networks](notebooks/02_from_regression_to_nn.ipynb)
 3. [Notebook 16 · Forecast runoff at a Nepal gauge](notebooks/16_nepal_transfer_exercise.ipynb)
 
-All 16 notebooks are available under their chapters in the navigation. The
-first three include example outputs from the synthetic exercises. To run or
-edit them in your browser, [launch the first session in Binder](binder.md).
+Use the power button at the top of any of these three notebook pages to
+start a temporary Jupyter kernel and run the cells on the page. Binder runs
+the Python code, and the first connection can take several minutes.
+[In-page execution guide](binder.md)
+
+All 16 notebooks are available under their chapters in the navigation.
+Use the [local setup](setup.md) to run the longer modelling notebooks and
+work with authorized station data.
 
 ## Choose a learning path
 

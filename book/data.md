@@ -7,7 +7,7 @@ for the later models. Allow for a download of about 247 MB. A synthetic
 fallback lets you practise the preparation steps when the archive is
 unavailable. [Höge et al. (2023) · CAMELS-CH](https://doi.org/10.5194/essd-15-5755-2023) · [Dataset v0.9](https://doi.org/10.5281/zenodo.15025258)
 
-[Read Notebook 03 · Data preparation](notebooks/03_data_preparation.ipynb).
+[Read Notebook 03 · Data preparation](notebooks/03_data_preparation.md).
 
 ## Check the record before training
 

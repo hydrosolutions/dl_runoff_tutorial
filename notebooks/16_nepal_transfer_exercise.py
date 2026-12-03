@@ -126,44 +126,46 @@ def _():
 
 @app.cell
 def _(mo, os, read_sapphire_rating_history, source):
-    mo.stop(source != "rating")
-    try:
-        _points, _curves, _availability = read_sapphire_rating_history(
-            os.environ["SAPPHIRE_API_BASE"],
-            os.environ["SAPPHIRE_API_KEY"],
-            os.environ["SAPPHIRE_STATION_ID"],
-            os.environ["RUNOFF_NEPAL_START"],
-            os.environ["RUNOFF_NEPAL_END"],
-        )
-    except KeyError as _error:
-        mo.stop(True, mo.callout(f"Set the required launch environment variable {_error}.", kind="warn"))
-    except (OSError, ValueError) as _error:
-        mo.stop(True, mo.callout(f"Could not read provisional discharge: {_error}", kind="warn"))
-
-    _items = [mo.md(f"### Provisional discharge from water level\n\nAPI availability `{_availability}`.")]
-    if _points.empty:
-        _items.append(mo.callout("No native records in this window. Try another window or station.", kind="info"))
-    else:
-        _view = _points.copy()
-        _view["time_nepal"] = _view["timestamp"].dt.tz_convert("Asia/Kathmandu").dt.tz_localize(None)
-        _accepted = _view[_view["outcome"].eq("accepted")]
-        _items.append(mo.md(f"{len(_accepted):,} numeric estimates and {len(_view) - len(_accepted):,} held or rejected records."))
-        if not _accepted.empty:
-            _ax = _accepted.plot.scatter(
-                x="time_nepal", y="discharge_m3s", figsize=(11, 4),
-                xlabel="Nepal local time", ylabel="Provisional discharge (m³/s)",
+    _preview = None
+    if source == "rating":
+        try:
+            _points, _curves, _availability = read_sapphire_rating_history(
+                os.environ["SAPPHIRE_API_BASE"],
+                os.environ["SAPPHIRE_API_KEY"],
+                os.environ["SAPPHIRE_STATION_ID"],
+                os.environ["RUNOFF_NEPAL_START"],
+                os.environ["RUNOFF_NEPAL_END"],
             )
-            _items.append(_ax.figure)
-        for _column in ("warnings", "reasons", "curve_refs"):
-            _view[_column] = _view[_column].str.join(", ")
-        _items.append(mo.ui.table(_view.drop(columns="timestamp"), page_size=12, selection=None))
-    if not _curves.empty:
-        _items.extend([mo.md("#### Rating curves"), mo.ui.table(_curves, page_size=6, selection=None)])
-    _items.append(mo.md(
-        "Check whether each curve was valid when the water level was recorded. "
-        "Which warnings would affect your confidence in a high-flow estimate?"
-    ))
-    mo.vstack(_items)
+        except KeyError as _error:
+            mo.stop(True, mo.callout(f"Set the required launch environment variable {_error}.", kind="warn"))
+        except (OSError, ValueError) as _error:
+            mo.stop(True, mo.callout(f"Could not read provisional discharge: {_error}", kind="warn"))
+
+        _items = [mo.md(f"### Provisional discharge from water level\n\nAPI availability `{_availability}`.")]
+        if _points.empty:
+            _items.append(mo.callout("No native records in this window. Try another window or station.", kind="info"))
+        else:
+            _view = _points.copy()
+            _view["time_nepal"] = _view["timestamp"].dt.tz_convert("Asia/Kathmandu").dt.tz_localize(None)
+            _accepted = _view[_view["outcome"].eq("accepted")]
+            _items.append(mo.md(f"{len(_accepted):,} numeric estimates and {len(_view) - len(_accepted):,} held or rejected records."))
+            if not _accepted.empty:
+                _ax = _accepted.plot.scatter(
+                    x="time_nepal", y="discharge_m3s", figsize=(11, 4),
+                    xlabel="Nepal local time", ylabel="Provisional discharge (m³/s)",
+                )
+                _items.append(_ax.figure)
+            for _column in ("warnings", "reasons", "curve_refs"):
+                _view[_column] = _view[_column].str.join(", ")
+            _items.append(mo.ui.table(_view.drop(columns="timestamp"), page_size=12, selection=None))
+        if not _curves.empty:
+            _items.extend([mo.md("#### Rating curves"), mo.ui.table(_curves, page_size=6, selection=None)])
+        _items.append(mo.md(
+            "Check whether each curve was valid when the water level was recorded. "
+            "Which warnings would affect your confidence in a high-flow estimate?"
+        ))
+        _preview = mo.vstack(_items)
+    _preview
     return
 
 

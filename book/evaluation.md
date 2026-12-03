@@ -4,8 +4,8 @@ Good daily scores can coexist with late peaks, biased low flows or a poor
 water balance. Inspect hydrographs as well as summary metrics, and match
 the test records before comparing models.
 
-[Notebook 07 · Evaluation](notebooks/07_evaluation_deep_dive.ipynb) ·
-[Notebook 14 · Model comparison](notebooks/14_grand_comparison.ipynb)
+[Notebook 07 · Evaluation](notebooks/07_evaluation_deep_dive.md) ·
+[Notebook 14 · Model comparison](notebooks/14_grand_comparison.md)
 
 ## Make comparisons on shared support
 

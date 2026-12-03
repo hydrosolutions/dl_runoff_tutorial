@@ -6,9 +6,9 @@ inputs, gauges, time split and whether it used real or synthetic data.
 
 | Notebook | What it does | What to inspect |
 | --- | --- | --- |
-| [04 · HBV-Light](notebooks/04_conceptual_model_baseline.ipynb) | Calibrates a conceptual model with snow, soil, runoff and routing routines | Parameter bounds, seasonal timing and water balance |
-| [05 · XGBoost](notebooks/05_xgboost_baseline.ipynb) | Learns from lagged and rolling meteorology features | Validation error and the booster selected by early stopping |
-| [06 · LSTM](notebooks/06_lstm_from_scratch.ipynb) | Learns from daily sequences and compares catchment-specific and regional training | Loss curves, sequence length and the effect of training across gauges |
+| [04 · HBV-Light](notebooks/04_conceptual_model_baseline.md) | Calibrates a conceptual model with snow, soil, runoff and routing routines | Parameter bounds, seasonal timing and water balance |
+| [05 · XGBoost](notebooks/05_xgboost_baseline.md) | Learns from lagged and rolling meteorology features | Validation error and the booster selected by early stopping |
+| [06 · LSTM](notebooks/06_lstm_from_scratch.md) | Learns from daily sequences and compares catchment-specific and regional training | Loss curves, sequence length and the effect of training across gauges |
 
 ## Run a short LSTM experiment
 

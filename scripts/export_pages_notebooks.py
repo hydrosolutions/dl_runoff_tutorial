@@ -42,18 +42,31 @@ def export_notebook(source: Path) -> None:
     notebook = nbformat.read(target, as_version=4)
     source_url = f"https://github.com/{REPO}/blob/main/{relative}"
     edit_url = f"https://github.com/{REPO}/edit/main/{relative}"
+    frontmatter = f"edit_url: {edit_url}\n"
     if route:
         binder_url = f"https://mybinder.org/v2/gh/{REPO}/main?urlpath={route}%2F"
-        introduction = f"[Launch in Binder]({binder_url}) · [Marimo source]({source_url})"
+        introduction = (
+            "Select the power button at the top of this page to start a Binder "
+            "kernel and run the cells here. "
+            f"[Open the marimo editor in Binder]({binder_url}) · [Marimo source]({source_url})"
+        )
+        notebook.cells.insert(
+            0, nbformat.v4.new_markdown_cell(f"---\n{frontmatter}---\n\n{introduction}")
+        )
+        notebook.cells.insert(1, nbformat.v4.new_code_cell("%matplotlib inline"))
+        nbformat.write(notebook, target)
     else:
+        frontmatter += f"downloads:\n  - file: {target.name}\n    title: Jupyter notebook\n"
         introduction = (
             "Read the explanations and code below. Run the "
             f"[marimo notebook]({source_url}) locally to generate its outputs."
         )
-    notebook.cells.insert(
-        0, nbformat.v4.new_markdown_cell(f"---\nedit_url: {edit_url}\n---\n\n{introduction}")
-    )
-    nbformat.write(notebook, target)
+        sections = [
+            cell.source if cell.cell_type == "markdown" else f"````python\n{cell.source}\n````"
+            for cell in notebook.cells
+        ]
+        content = "\n\n".join([f"---\n{frontmatter}---", introduction, *sections])
+        target.with_suffix(".md").write_text(content + "\n", encoding="utf-8")
 
 
 def main() -> None:

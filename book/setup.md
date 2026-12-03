@@ -48,6 +48,6 @@ Use the same command with the file you want to run. For example,
 the LSTM notebook. Set `RUNOFF_TUTORIAL_QUICK=1` before launching
 Notebook 06 for a shorter CPU run. On PowerShell, use
 `$env:RUNOFF_TUTORIAL_QUICK = "1"`.
-[Notebook 06 · LSTM](notebooks/06_lstm_from_scratch.ipynb)
+[Notebook 06 · LSTM](notebooks/06_lstm_from_scratch.md)
 
 Next, [fit your first model](notebooks/02_from_regression_to_nn.ipynb).
