@@ -35,6 +35,7 @@ __marimo__/
 
 # MyST site output
 /_build/
+/book/notebooks/
 
 # Data files
 data/raw/*

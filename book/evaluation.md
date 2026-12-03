@@ -4,10 +4,8 @@ Good daily scores can coexist with late peaks, biased low flows or a poor
 water balance. Inspect hydrographs as well as summary metrics, and match
 the test records before comparing models.
 
-```sh
-uv run --locked marimo edit notebooks/07_evaluation_deep_dive.py
-uv run --locked marimo edit notebooks/14_grand_comparison.py
-```
+[Notebook 07 · Evaluation](notebooks/07_evaluation_deep_dive.ipynb) ·
+[Notebook 14 · Model comparison](notebooks/14_grand_comparison.ipynb)
 
 ## Make comparisons on shared support
 
@@ -35,4 +33,4 @@ result for that gauge. [Künsch (1989) · Block bootstrap](https://doi.org/10.12
 
 Notebook 14 loads compatible saved point predictions and reports the size
 of the matched test records. Recreate prediction files after changing a
-model, then reopen the notebook. [Notebook 07 · Evaluation](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/07_evaluation_deep_dive.py) · [Notebook 14 · Model comparison](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/14_grand_comparison.py)
+model, then reopen the notebook.

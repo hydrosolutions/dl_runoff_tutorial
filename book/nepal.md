@@ -4,12 +4,8 @@ Make a one-day-ahead forecast and compare it with a simple baseline. Start
 with the synthetic monsoon-fed catchment included in Notebook 16. It runs
 on CPU in seconds after setup.
 
-[Launch the synthetic exercise in Binder](https://mybinder.org/v2/gh/hydrosolutions/dl_runoff_tutorial/main?urlpath=runoff-nepal%2F),
-or run it locally from the repository directory.
-
-```sh
-uv run --locked marimo edit notebooks/16_nepal_transfer_exercise.py
-```
+See the hydrograph and scores in [Notebook 16](notebooks/16_nepal_transfer_exercise.ipynb).
+To change the inputs, [launch the synthetic exercise in Binder](https://mybinder.org/v2/gh/hydrosolutions/dl_runoff_tutorial/main?urlpath=runoff-nepal%2F).
 
 ## Define the forecast
 
@@ -24,7 +20,7 @@ Build lags on a complete daily calendar so a missing date stays a gap.
 Train on the earlier record and compare both models on the same valid days
 in the last calendar year. To convert mean discharge in m³/s to specific
 runoff in mm/day, multiply it by 86.4 and divide by the upstream catchment
-area in km². [Notebook 16 · Nepal transfer exercise](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/16_nepal_transfer_exercise.py)
+area in km².
 
 ## Interpret the forecast
 
@@ -61,4 +57,4 @@ datum assumptions and source quality flags alongside the reported values.
 Use a personal scoped reviewer key and keep it in your organization's
 approved secret store. The notebook lists the environment variables.
 For training and scoring, use a longer, provider-approved daily mean record.
-[Notebook 16 · SAPPHIRE setup and quality warnings](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/16_nepal_transfer_exercise.py)
+[Notebook 16 · SAPPHIRE setup and quality warnings](notebooks/16_nepal_transfer_exercise.ipynb)

@@ -1,16 +1,16 @@
 # Explore architectures, physics and uncertainty
 
 Choose an extension once you can explain the inputs, target date, reference
-record and baseline for a core run. Open the linked notebook in marimo using
-the same command pattern as the previous chapters.
+record and baseline for a core run. Read the notebooks below or use
+[local marimo](setup.md#run-the-remaining-notebooks-locally) to run the examples.
 
 | If you want to explore | Notebook | What to compare |
 | --- | --- | --- |
-| Attention and dense encoders | [08 · TFT and TiDE](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/08_tft_and_tide.py) | The default PyTorch demonstrations and what the notebook says about the full architectures |
-| MLP mixing and state-space models | [09 · TSMixer and Mamba](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/09_tsmixer_and_mamba.py) | Which input windows and dates each implementation scores |
-| Physical constraints | [10 · Physics-informed deep learning](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/10_physics_informed_dl.py) | How the example represents or penalizes water-balance errors |
-| Quantile prediction | [11 · Probabilistic forecasting](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/11_probabilistic_forecasting.py) | Observed frequency below each predicted quantile, interval coverage and width |
-| Conceptual processes in a trainable model | [12 · Differentiable models](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/12_differentiable_models.py) | A differentiable HBV-style example and the processes or parameters it represents |
+| Attention and dense encoders | [08 · TFT and TiDE](notebooks/08_tft_and_tide.ipynb) | The default PyTorch demonstrations and what the notebook says about the full architectures |
+| MLP mixing and state-space models | [09 · TSMixer and Mamba](notebooks/09_tsmixer_and_mamba.ipynb) | Which input windows and dates each implementation scores |
+| Physical constraints | [10 · Physics-informed deep learning](notebooks/10_physics_informed_dl.ipynb) | How the example represents or penalizes water-balance errors |
+| Quantile prediction | [11 · Probabilistic forecasting](notebooks/11_probabilistic_forecasting.ipynb) | Observed frequency below each predicted quantile, interval coverage and width |
+| Conceptual processes in a trainable model | [12 · Differentiable models](notebooks/12_differentiable_models.ipynb) | A differentiable HBV-style example and the processes or parameters it represents |
 
 ## Read a central prediction interval
 

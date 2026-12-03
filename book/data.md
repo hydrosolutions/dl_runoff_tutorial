@@ -7,9 +7,7 @@ for the later models. Allow for a download of about 247 MB. A synthetic
 fallback lets you practise the preparation steps when the archive is
 unavailable. [Höge et al. (2023) · CAMELS-CH](https://doi.org/10.5194/essd-15-5755-2023) · [Dataset v0.9](https://doi.org/10.5281/zenodo.15025258)
 
-```sh
-uv run --locked marimo edit notebooks/03_data_preparation.py
-```
+[Read Notebook 03 · Data preparation](notebooks/03_data_preparation.ipynb).
 
 ## Check the record before training
 
@@ -32,6 +30,6 @@ from September 1998. The tutorial's default inputs omit it, so earlier days
 with complete meteorology and discharge are still usable. If you add SWE,
 compare runs with and without it on the same eligible gauges and dates.
 Check when the SWE input would be available in a forecast.
-[Höge et al. (2023)](https://doi.org/10.5194/essd-15-5755-2023) · [Notebook 03 · Data preparation](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/03_data_preparation.py)
+[Höge et al. (2023)](https://doi.org/10.5194/essd-15-5755-2023)
 
 Use your prepared record to [train the comparison models](models.md).

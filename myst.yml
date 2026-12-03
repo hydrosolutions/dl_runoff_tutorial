@@ -7,18 +7,58 @@ project:
     - title: First session
       children:
         - file: book/setup.md
+          children:
+            - file: book/notebooks/01_introduction.ipynb
+              title: Notebook 01 · Introduction
         - file: book/binder.md
         - file: book/regression.md
+          children:
+            - file: book/notebooks/02_from_regression_to_nn.ipynb
+              title: Notebook 02 · Regression and neural networks
         - file: book/nepal.md
+          children:
+            - file: book/notebooks/16_nepal_transfer_exercise.ipynb
+              title: Notebook 16 · Nepal forecast
     - title: Core modelling
       children:
         - file: book/data.md
+          children:
+            - file: book/notebooks/03_data_preparation.ipynb
+              title: Notebook 03 · Data preparation
         - file: book/models.md
+          children:
+            - file: book/notebooks/04_conceptual_model_baseline.ipynb
+              title: Notebook 04 · HBV-Light
+            - file: book/notebooks/05_xgboost_baseline.ipynb
+              title: Notebook 05 · XGBoost
+            - file: book/notebooks/06_lstm_from_scratch.ipynb
+              title: Notebook 06 · LSTM
         - file: book/evaluation.md
+          children:
+            - file: book/notebooks/07_evaluation_deep_dive.ipynb
+              title: Notebook 07 · Evaluation
+            - file: book/notebooks/14_grand_comparison.ipynb
+              title: Notebook 14 · Model comparison
     - title: Extensions and practice
       children:
         - file: book/extensions.md
+          children:
+            - file: book/notebooks/08_tft_and_tide.ipynb
+              title: Notebook 08 · TFT and TiDE
+            - file: book/notebooks/09_tsmixer_and_mamba.ipynb
+              title: Notebook 09 · TSMixer and Mamba
+            - file: book/notebooks/10_physics_informed_dl.ipynb
+              title: Notebook 10 · Physics-informed deep learning
+            - file: book/notebooks/11_probabilistic_forecasting.ipynb
+              title: Notebook 11 · Probabilistic forecasting
+            - file: book/notebooks/12_differentiable_models.ipynb
+              title: Notebook 12 · Differentiable models
         - file: book/practice.md
+          children:
+            - file: book/notebooks/13_nonstationarity.ipynb
+              title: Notebook 13 · Nonstationarity
+            - file: book/notebooks/15_practical_guide.ipynb
+              title: Notebook 15 · Practical guide
 site:
   title: Deep Learning for Runoff Forecasting
   template: https://github.com/jupyter-book/myst-theme/releases/download/myst-to-react%401.4.1/book-theme.zip

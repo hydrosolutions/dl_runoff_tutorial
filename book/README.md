@@ -5,6 +5,16 @@ pilot is for hydrologists who are comfortable reading basic Python and want
 to compare model skill, inspect errors and transfer a workflow to a gauge
 they know.
 
+## Read the first three notebooks
+
+1. [Notebook 01 · Introduction](notebooks/01_introduction.ipynb)
+2. [Notebook 02 · From regression to neural networks](notebooks/02_from_regression_to_nn.ipynb)
+3. [Notebook 16 · Forecast runoff at a Nepal gauge](notebooks/16_nepal_transfer_exercise.ipynb)
+
+All 16 notebooks are available under their chapters in the navigation. The
+first three include example outputs from the synthetic exercises. To run or
+edit them in your browser, [launch the first session in Binder](binder.md).
+
 ## Choose a learning path
 
 | Path | Work through | What you should be able to explain |
@@ -13,12 +23,6 @@ they know.
 | Core modelling · about 9 hours for Notebooks 01–07 | [Prepare data](data.md), [train models](models.md) and [evaluate predictions](evaluation.md) | How data splits, model inputs and gauge coverage affect comparisons |
 | Extensions | [Architectures, physics and uncertainty](extensions.md) and [skill over time](practice.md) | What extra checks are needed for quantiles, physical constraints and changing conditions |
 
-This book explains the experiments and gives you questions to work through.
-The code runs in marimo notebooks in the HydroSolutions repository. The
-first session uses synthetic records and runs offline after installation.
 The CAMELS-CH chapters simulate daily runoff using historical meteorology,
 including inputs from the target day. The Nepal exercise issues a forecast
 at the end of one day for the next day. [Tutorial repository](https://github.com/hydrosolutions/dl_runoff_tutorial)
-
-Start by [launching the first session in Binder](binder.md) or
-[setting up the tutorial locally](setup.md).

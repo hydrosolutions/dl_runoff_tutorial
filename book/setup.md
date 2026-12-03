@@ -1,7 +1,8 @@
 # Set up the tutorial
 
-For a browser session, [open the first three exercises in Binder](binder.md).
-Follow the local setup below for the full tutorial.
+Start by [reading Notebook 01 on this site](notebooks/01_introduction.ipynb)
+or [running the first session in Binder](binder.md). Use the local setup below
+to run the full tutorial.
 
 Use a computer with Git, Python 3.12, uv and the Rust toolchain needed to build
 the HBV dependency. uv can install Python 3.12 when it is missing. The first
@@ -39,6 +40,14 @@ setup has been verified on macOS. Windows verification is still pending.
 Open the marimo tab and run the PyTorch check in Notebook 01. CPU is enough
 for the first session. Continue from the same terminal directory so the
 remaining notebook paths resolve relative to the repository.
-[Notebook 01 · Introduction](https://github.com/hydrosolutions/dl_runoff_tutorial/blob/main/notebooks/01_introduction.py)
 
-Next, [fit your first model](regression.md).
+## Run the remaining notebooks locally
+
+Use the same command with the file you want to run. For example,
+`uv run --locked marimo edit notebooks/06_lstm_from_scratch.py` opens
+the LSTM notebook. Set `RUNOFF_TUTORIAL_QUICK=1` before launching
+Notebook 06 for a shorter CPU run. On PowerShell, use
+`$env:RUNOFF_TUTORIAL_QUICK = "1"`.
+[Notebook 06 · LSTM](notebooks/06_lstm_from_scratch.ipynb)
+
+Next, [fit your first model](notebooks/02_from_regression_to_nn.ipynb).

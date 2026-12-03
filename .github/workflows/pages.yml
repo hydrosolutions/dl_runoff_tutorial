@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'book/**'
+      - 'notebooks/*.py'
+      - 'src/**'
+      - 'scripts/export_pages_notebooks.py'
+      - 'binder/environment.yml'
       - 'myst.yml'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -32,6 +36,25 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install notebook preview dependencies
+        run: |
+          python -m pip install nbformat==5.10.4 PyYAML==6.0.3
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          import yaml
+
+          environment = yaml.safe_load(Path("binder/environment.yml").read_text())
+          requirements = next(item["pip"] for item in environment["dependencies"] if isinstance(item, dict))
+          subprocess.run([sys.executable, "-m", "pip", "install", *requirements], check=True)
+          PY
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1+cpu
+      - name: Export marimo notebooks
+        run: python scripts/export_pages_notebooks.py
       - name: Build the tutorial
         env:
           BASE_URL: ${{ steps.pages.outputs.base_path }}

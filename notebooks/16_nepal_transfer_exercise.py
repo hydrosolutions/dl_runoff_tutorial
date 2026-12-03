@@ -4,10 +4,14 @@ __generated_with = "0.20.2"
 app = marimo.App(width="medium")
 
 
-@app.cell(hide_code=True)
+@app.cell
 def _():
     import marimo as mo
+    return (mo,)
 
+
+@app.cell(hide_code=True)
+def _(mo):
     mo.md(r"""
     # Notebook 16 · From Swiss catchments to a Nepal gauge
 
@@ -84,7 +88,7 @@ def _():
     Record the observation source and how it was derived when reporting skill.
     [SAPPHIRE Flow](https://github.com/hydrosolutions/SAPPHIRE_flow)
     """)
-    return (mo,)
+    return
 
 
 @app.cell
@@ -299,9 +303,17 @@ def _(kge, mo, nse, pd, results, rmse):
                     "KGE": kge(_obs, _pred)["kge"] if len(_rows) >= 2 else None,
                 }
             )
+    mo.Html(pd.DataFrame(_scores).round(3).to_html(index=False, na_rep="—"))
+    return
+
+
+@app.cell
+def _(results):
+    import matplotlib.pyplot as _plt
+
     _ax = results.asfreq("D").plot(figsize=(11, 4), ylabel="Specific runoff (mm/day)")
     _ax.set_title("Held-out one-day-ahead predictions")
-    mo.vstack([mo.ui.table(pd.DataFrame(_scores).round(3), selection=None), _ax.figure])
+    _plt.show()
     return
 
 
