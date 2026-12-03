@@ -149,8 +149,9 @@ def temporal_split(
         Dict with keys 'train', 'val', 'test', each a DataFrame.
     """
     train = df.loc[:train_end]
-    val = df.loc[train_end:val_end].iloc[1:]  # exclude train_end day
-    test = df.loc[val_end:].iloc[1:]  # exclude val_end day
+    through_val = df.loc[:val_end]
+    val = through_val.iloc[len(train):]
+    test = df.iloc[len(through_val):]
     return {"train": train, "val": val, "test": test}
 
 
@@ -192,6 +193,15 @@ def spatial_split(
 # ---------------------------------------------------------------------------
 
 
+def _on_daily_calendar(df: pd.DataFrame) -> pd.DataFrame:
+    """Reindex dated observations to a complete calendar without filling gaps."""
+    days = df.index.normalize()
+    if days.hasnans or not days.is_monotonic_increasing or days.has_duplicates:
+        raise ValueError("Daily modelling requires sorted, nonmissing dates with at most one row per day.")
+    calendar = pd.date_range(days[0], days[-1], freq="D") if len(days) else days
+    return df.set_axis(days).reindex(calendar.rename(days.name))
+
+
 def create_tabular_features(
     df: pd.DataFrame,
     forcing_vars: Optional[list] = None,
@@ -207,7 +217,8 @@ def create_tabular_features(
     from the time series.
 
     Args:
-        df: DataFrame with datetime index and forcing/target columns.
+        df: DataFrame with forcing/target columns. A DatetimeIndex places lag
+            and rolling features on a daily calendar.
         forcing_vars: Forcing variable columns to use.
         target_var: Target variable column.
         lags: List of lag days to create features for.
@@ -235,6 +246,8 @@ def create_tabular_features(
             f"None of the forcing variables {forcing_vars} found in columns {df.columns.tolist()}"
         )
 
+    if isinstance(df.index, pd.DatetimeIndex):
+        df = _on_daily_calendar(df)
     result = df[available_vars].copy()
 
     # Target
@@ -287,18 +300,21 @@ def create_sequences(
     forecast_horizon: int = 0,
 ) -> tuple:
     """
-    Create sliding-window sequences for LSTM/Transformer models.
+    Create sliding-window sequences on a daily calendar for LSTM/Transformer models.
+
+    Keep only windows with finite forcing values on every input day and a
+    finite target on the specified target day. Missing rows remain gaps on
+    the calendar. Columns outside the selected inputs and target are ignored.
 
     Args:
-        df: DataFrame with datetime index, forcing columns, and target column.
+        df: DataFrame with a sorted DatetimeIndex and at most one row per day.
         forcing_vars: List of forcing variable column names.
         target_var: Target variable column name.
         seq_length: Number of timesteps in each input sequence.
         stride: Step size between consecutive sequences.
         forecast_horizon: Number of days ahead to predict.  ``0`` means the
-            target is at the last timestep of the input window (nowcast).
-            ``1`` means 1-day-ahead forecast, etc.  Default ``0`` preserves
-            the original behaviour.
+            target is on the last day of the input window (same-day simulation).
+            ``1`` means the next calendar day.
 
     Returns:
         Tuple of (X, y, dates) where:
@@ -313,19 +329,27 @@ def create_sequences(
     if target_var not in df.columns:
         raise ValueError(f"Target '{target_var}' not found in DataFrame columns.")
 
-    features = df[available_vars].values
-    targets = df[target_var].values
-    dates_arr = df.index
+    if seq_length < 1 or stride < 1 or forecast_horizon < 0:
+        raise ValueError("Use a positive sequence length and stride, and a nonnegative forecast horizon.")
+    if not isinstance(df.index, pd.DatetimeIndex):
+        raise ValueError("Daily sequences require a DatetimeIndex.")
+    daily = _on_daily_calendar(df)
+    features = daily[available_vars].to_numpy(dtype=np.float32, na_value=np.nan)
+    targets = daily[target_var].to_numpy(dtype=np.float32, na_value=np.nan)
+    valid_inputs = np.isfinite(features).all(axis=1)
+    valid_targets = np.isfinite(targets)
 
     X_list, y_list, date_list = [], [], []
-    max_start = len(df) - seq_length - forecast_horizon
-    for i in range(0, max_start, stride):
-        target_idx = i + seq_length - 1 + forecast_horizon
-        X_list.append(features[i : i + seq_length])
-        y_list.append(targets[target_idx])
-        date_list.append(dates_arr[target_idx])
+    n_starts = len(daily) - seq_length - forecast_horizon + 1
+    for start in range(0, n_starts, stride):
+        end = start + seq_length
+        target_idx = end - 1 + forecast_horizon
+        if valid_targets[target_idx] and valid_inputs[start:end].all():
+            X_list.append(features[start:end])
+            y_list.append(targets[target_idx])
+            date_list.append(daily.index[target_idx])
 
-    X = np.array(X_list, dtype=np.float32)
+    X = np.array(X_list, dtype=np.float32).reshape(-1, seq_length, len(available_vars))
     y = np.array(y_list, dtype=np.float32)
     return X, y, date_list
 
@@ -501,6 +525,9 @@ def save_predictions(
     split: np.ndarray,
     model_name: str,
     output_dir: Path = Path("outputs/predictions"),
+    *,
+    dataset: str | None = None,
+    lead_days: int | None = None,
 ) -> Path:
     """
     Save model predictions in the standard format for the grand comparison (NB14).
@@ -513,6 +540,9 @@ def save_predictions(
         split: Array of split labels ('train', 'val', 'test').
         model_name: Name of the model (used in filename).
         output_dir: Directory to save predictions.
+        dataset: Identity of the observation dataset used for verification.
+        lead_days: Verification lead in days. Use 0 for same-day simulation
+            driven by observed meteorology.
 
     Returns:
         Path to the saved file.
@@ -529,6 +559,10 @@ def save_predictions(
             "split": split,
         }
     )
+    if dataset is not None:
+        df.attrs["dataset"] = dataset
+    if lead_days is not None:
+        df.attrs["lead_days"] = lead_days
     filepath = output_dir / f"{model_name}.parquet"
     df.to_parquet(filepath, index=False)
     print(f"Predictions saved to {filepath}")
@@ -552,7 +586,17 @@ def load_predictions(
     filepath = Path(output_dir) / f"{model_name}.parquet"
     if not filepath.exists():
         raise FileNotFoundError(f"No predictions found for '{model_name}' at {filepath}")
-    return pd.read_parquet(filepath)
+    df = pd.read_parquet(filepath)
+    required = {"basin_id", "date", "observed", "predicted", "split"}
+    if not required.issubset(df.columns):
+        raise ValueError(f"{filepath.name} is not a point prediction file.")
+    return df
+
+
+def processed_dataset(timeseries: dict[str, pd.DataFrame]) -> str | None:
+    """Read provenance shared by all of the processed basins used by a model."""
+    sources = {frame.attrs.get("dataset") for frame in timeseries.values()}
+    return sources.pop() if len(sources) == 1 else None
 
 
 def list_available_predictions(

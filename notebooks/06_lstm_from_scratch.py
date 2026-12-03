@@ -44,6 +44,7 @@ def _(mo):
 @app.cell
 def _():
     # ── Core imports ──────────────────────────────────────────────────────
+    import os
     import sys
     from pathlib import Path
 
@@ -63,12 +64,11 @@ def _():
         DEFAULT_FORCING_VARS,
         DEFAULT_SEQ_LENGTH,
         DEFAULT_TARGET,
-        DEFAULT_TRAIN_END,
-        DEFAULT_VAL_END,
         Normalizer,
         RunoffSequenceDataset,
         create_sequences,
         save_predictions,
+        temporal_split,
     )
     from src.metrics import compute_all_metrics
     from src.models import LSTMRunoffModel
@@ -83,14 +83,16 @@ def _():
     torch.manual_seed(SEED)
     np.random.seed(SEED)
 
+    QUICK_RUN = os.getenv("RUNOFF_TUTORIAL_QUICK") == "1"
+    if QUICK_RUN:
+        print("Quick CPU preset: short training runs and up to two regional basins.")
     print("All imports successful.")
     return (
+        QUICK_RUN,
         DataLoader,
         DEFAULT_FORCING_VARS,
         DEFAULT_SEQ_LENGTH,
         DEFAULT_TARGET,
-        DEFAULT_TRAIN_END,
-        DEFAULT_VAL_END,
         LSTMRunoffModel,
         Normalizer,
         Path,
@@ -107,6 +109,7 @@ def _():
         plt,
         save_predictions,
         sys,
+        temporal_split,
         torch,
         train_epoch,
         train_model,
@@ -371,8 +374,6 @@ def _(
     DEFAULT_FORCING_VARS,
     DEFAULT_SEQ_LENGTH,
     DEFAULT_TARGET,
-    DEFAULT_TRAIN_END,
-    DEFAULT_VAL_END,
     Normalizer,
     Path,
     create_sequences,
@@ -481,9 +482,19 @@ def _(mo):
     mo.md(r"""
     ### 2.1 Train / Validation / Test Split
 
+    The target is runoff on the last day of the input window, which includes
+    that day’s historical meteorology. This is a same-day simulation exercise.
+    Notebook 16 shows how to construct a one-day-ahead forecast from data
+    available when it is issued.
+
     As in NB03/NB05, we split by **time** -- never randomly -- to mimic a
     realistic forecasting scenario: the model only sees past data during
     training.
+
+    Keep each split on the daily calendar. A window needs complete inputs and
+    a discharge value for its target day. Missing dates invalidate any input
+    window they fall in. Unused columns such as snow water equivalent leave
+    eligible windows intact.
     """)
     return
 
@@ -493,18 +504,18 @@ def _(
     DEFAULT_FORCING_VARS,
     DEFAULT_SEQ_LENGTH,
     DEFAULT_TARGET,
-    DEFAULT_TRAIN_END,
-    DEFAULT_VAL_END,
     Normalizer,
     create_sequences,
     df_focus,
     np,
     plt,
+    temporal_split,
 ):
     # ── Temporal split ────────────────────────────────────────────────────
-    df_train_raw = df_focus.loc[:DEFAULT_TRAIN_END].copy()
-    df_val_raw = df_focus.loc[DEFAULT_TRAIN_END:DEFAULT_VAL_END].iloc[1:].copy()
-    df_test_raw = df_focus.loc[DEFAULT_VAL_END:].iloc[1:].copy()
+    _splits = temporal_split(df_focus)
+    df_train_raw, df_val_raw, df_test_raw = (
+        _splits[part].copy() for part in ("train", "val", "test")
+    )
 
     print(f"Train: {len(df_train_raw):,} days  ({df_train_raw.index.min().date()} to {df_train_raw.index.max().date()})")
     print(f"Val:   {len(df_val_raw):,} days  ({df_val_raw.index.min().date()} to {df_val_raw.index.max().date()})")
@@ -526,11 +537,6 @@ def _(
         _df[DEFAULT_TARGET] = target_normalizer.transform(
             _df[[DEFAULT_TARGET]].values
         ).ravel()
-
-    # Handle any NaN rows from the transform
-    df_train_raw = df_train_raw.dropna()
-    df_val_raw = df_val_raw.dropna()
-    df_test_raw = df_test_raw.dropna()
 
     # ── Create sliding-window sequences ───────────────────────────────────
     SEQ_LEN = min(DEFAULT_SEQ_LENGTH, 180)  # 180 days keeps CPU training feasible
@@ -700,7 +706,7 @@ def _(mo):
     mo.md(r"""
     ### 3.3 Extended model: LSTM with static catchment attributes
 
-    In the landmark Kratzert et al. (2019) paper, **static catchment attributes**
+    In the regional modelling study by [Kratzert et al. (2019)](https://doi.org/10.5194/hess-23-5089-2019), **static catchment attributes**
     (area, mean elevation, soil type, etc.) are concatenated to the LSTM output
     before the final linear layer.  This lets a single model learn how different
     catchments behave.
@@ -828,6 +834,7 @@ def _(
     NUM_LAYERS,
     N_FEATURES,
     OUTPUT_SIZE,
+    QUICK_RUN,
     RunoffSequenceDataset,
     X_train,
     X_val,
@@ -872,7 +879,7 @@ def _(
     print(f"Device:             {device}")
 
     # ── Manual training loop ──────────────────────────────────────────────
-    N_EPOCHS_MANUAL = 15  # keep it short for demonstration
+    N_EPOCHS_MANUAL = 2 if QUICK_RUN else 15
     train_losses_manual = []
     val_losses_manual = []
 
@@ -970,7 +977,7 @@ def _(mo):
     mo.md(r"""
     > **What just happened?**
     >
-    > In 15 epochs (a few seconds on CPU) the loss already started decreasing.
+    > Watch how the loss changes across epochs. Runtime depends on your CPU and sequence length.
     > That is autograd + Adam doing their job: at every step the optimiser
     > receives an exact gradient and adjusts thousands of parameters
     > simultaneously.
@@ -1006,6 +1013,7 @@ def _(
     N_FEATURES,
     OUTPUT_SIZE,
     Path,
+    QUICK_RUN,
     RunoffSequenceDataset,
     X_train,
     X_val,
@@ -1036,7 +1044,8 @@ def _(
     _val_loader = DataLoader(_val_ds, batch_size=BATCH_SIZE, shuffle=False)
 
     # ── Train with early stopping ─────────────────────────────────────────
-    _ckpt_dir = Path(__file__).parent.parent / "models" / "saved" / "lstm_single"
+    _checkpoint_name = "quick_lstm_single" if QUICK_RUN else "lstm_single"
+    _ckpt_dir = Path(__file__).parent.parent / "models" / "saved" / _checkpoint_name
 
     history_single = train_model(
         model=single_model,
@@ -1044,7 +1053,7 @@ def _(
         val_loader=_val_loader,
         optimizer=single_optimizer,
         loss_fn=single_loss_fn,
-        n_epochs=50,
+        n_epochs=5 if QUICK_RUN else 50,
         device=device,
         patience=10,
         checkpoint_dir=_ckpt_dir,
@@ -1196,77 +1205,51 @@ def _(mo):
 
 @app.cell
 def _(
-    Path,
-    compute_all_metrics,
-    dates_test,
-    np,
-    obs_test_orig,
-    pd,
-    plt,
-    pred_test_orig,
+    FOCUS_BASIN, Path, compute_all_metrics, dates_test, df_focus, obs_test_orig,
+    pd, plt, pred_test_orig,
 ):
-    # Try loading XGBoost predictions from NB05
-    _project_root = Path(__file__).parent.parent
-    _xgb_path = _project_root / "outputs" / "predictions" / "xgboost_single.parquet"
+    from src.data_loader import load_predictions as _load_predictions
+    from src.evaluation import align_test_predictions as _align_test_predictions
 
-    xgb_test_pred = None
-    xgb_test_obs = None
-    _xgb_dates = None
+    _directory = Path(__file__).parent.parent / "outputs" / "predictions"
+    _lstm = pd.DataFrame(
+        {
+            "basin_id": FOCUS_BASIN,
+            "date": dates_test,
+            "observed": obs_test_orig,
+            "predicted": pred_test_orig,
+            "split": "test",
+        }
+    )
+    _aligned = {}
+    try:
+        _xgb = _load_predictions("xgboost_single", _directory)
+        _dataset = df_focus.attrs.get("dataset")
+        if _dataset and (_xgb.attrs.get("dataset"), _xgb.attrs.get("lead_days")) == (_dataset, 0):
+            _aligned = _align_test_predictions({"LSTM": _lstm, "XGBoost": _xgb})
+    except (OSError, ValueError) as _error:
+        print(f"Could not load a comparable NB05 run: {_error}")
 
-    if _xgb_path.exists():
-        _xgb_df = pd.read_parquet(_xgb_path)
-        # Filter to same basin as LSTM focus basin
-        if "basin_id" in _xgb_df.columns:
-            _xgb_df = _xgb_df[_xgb_df["basin_id"] == FOCUS_BASIN]
-        _xgb_test = _xgb_df[_xgb_df["split"] == "test"].copy()
-        if len(_xgb_test) > 0:
-            _xgb_test = _xgb_test.set_index("date").sort_index()
-            xgb_test_pred = _xgb_test["predicted"].values
-            xgb_test_obs = _xgb_test["observed"].values
-            _xgb_dates = _xgb_test.index
-            print(f"Loaded XGBoost predictions from NB05 (basin {FOCUS_BASIN}).")
-        else:
-            print(f"XGBoost predictions found but no data for basin {FOCUS_BASIN}.")
-    else:
-        print(f"XGBoost predictions not found at {_xgb_path}.")
-        print("Run NB05 first for a direct comparison, or review the qualitative notes below.")
-
-    # ── Side-by-side table ────────────────────────────────────────────────
-    _comparison = {"LSTM (single basin)": compute_all_metrics(obs_test_orig, pred_test_orig)}
-    if xgb_test_pred is not None and xgb_test_obs is not None:
-        _comparison["XGBoost (single basin)"] = compute_all_metrics(xgb_test_obs, xgb_test_pred)
-
-    comparison_df = pd.DataFrame(_comparison).round(4)
-    print("\n=== Test-Period Comparison ===\n")
-    print(comparison_df.to_string())
-
-    # ── Hydrograph comparison ─────────────────────────────────────────────
-    if xgb_test_pred is not None and _xgb_dates is not None:
-        # Align by date: find the overlapping period
-        _lstm_series = pd.Series(pred_test_orig, index=pd.DatetimeIndex(dates_test), name="lstm")
-        _obs_series = pd.Series(obs_test_orig, index=pd.DatetimeIndex(dates_test), name="obs")
-        _xgb_series = pd.Series(xgb_test_pred, index=pd.DatetimeIndex(_xgb_dates), name="xgb")
-
-        _aligned = pd.concat([_obs_series, _lstm_series, _xgb_series], axis=1).dropna()
-        print(f"\nOverlapping test period: {_aligned.index.min().date()} to {_aligned.index.max().date()} ({len(_aligned)} days)")
+    if _aligned:
+        _scores = {
+            _name: compute_all_metrics(_frame["observed"].values, _frame["predicted"].values)
+            for _name, _frame in _aligned.items()
+        }
+        print(f"Shared test dates for basin {FOCUS_BASIN}: {len(_aligned['LSTM']):,}")
+        print(pd.DataFrame(_scores).round(4).to_string())
 
         _fig, _ax = plt.subplots(figsize=(14, 5))
-        _ax.plot(_aligned.index, _aligned["obs"], "b-", alpha=0.7, linewidth=0.8, label="Observed")
-        _ax.plot(_aligned.index, _aligned["lstm"], "r-", alpha=0.7, linewidth=0.8, label="LSTM")
-        _ax.plot(_aligned.index, _aligned["xgb"], "g--", alpha=0.7, linewidth=0.8, label="XGBoost")
-        _ax.set_xlabel("Date")
-        _ax.set_ylabel("Discharge (mm/day)")
-        _ax.set_title(f"Test Period: LSTM vs XGBoost (Basin {FOCUS_BASIN})")
+        _frame = _aligned["LSTM"]
+        _ax.plot(_frame["date"], _frame["observed"], color="black", linewidth=0.9, label="Observed")
+        for _name, _frame in _aligned.items():
+            _ax.plot(_frame["date"], _frame["predicted"], linewidth=0.8, label=_name)
+        _ax.set(xlabel="Date", ylabel="Specific discharge (mm/day)", title=f"Shared test dates, basin {FOCUS_BASIN}")
         _ax.legend()
-        _ax.grid(True, alpha=0.3)
         plt.tight_layout()
         plt.show()
     else:
-        print("\nExpected differences (from the literature):")
-        print("  - LSTM generally captures recession limbs and baseflow dynamics better")
-        print("  - XGBoost may match or exceed LSTM for peak flows (if lag features are well-chosen)")
-        print("  - LSTM's advantage grows as the time horizon and data volume increase")
-    return comparison_df, xgb_test_obs, xgb_test_pred
+        print("Run NB03 and NB05 on the same CAMELS-CH basin to compare shared dates.")
+    return
 
 
 # ======================================================================
@@ -1300,7 +1283,7 @@ def _(mo):
     ### Implementation plan
 
     1. Pool sequences from all basins into one big training set
-    2. Generate simple synthetic "static attributes" (if using synthetic data)
+    2. Read catchment descriptors when available and standardise them across training basins
     3. Use the `LSTMWithStatic` model defined above
     4. Train and evaluate per-basin performance
     """)
@@ -1312,11 +1295,10 @@ def _(
     BATCH_SIZE,
     DEFAULT_FORCING_VARS,
     DEFAULT_TARGET,
-    DEFAULT_TRAIN_END,
-    DEFAULT_VAL_END,
     DataLoader,
     LSTMWithStatic,
     Normalizer,
+    QUICK_RUN,
     RunoffSequenceDataset,
     SEQ_LEN,
     basin_data_all,
@@ -1324,27 +1306,40 @@ def _(
     device,
     nn,
     np,
+    pd,
     plt,
+    temporal_split,
     torch,
     train_model,
     Path,
 ):
     # ── Prepare multi-basin data ──────────────────────────────────────────
     basin_ids_all = sorted(basin_data_all.keys())
+    if QUICK_RUN:
+        basin_ids_all = basin_ids_all[:2]
     n_basins = len(basin_ids_all)
     print(f"Number of basins for regional training: {n_basins}")
 
     # Forcing columns available in our data
     _forcing_cols = [c for c in DEFAULT_FORCING_VARS if c in basin_data_all[basin_ids_all[0]].columns]
 
-    # ── Create synthetic static attributes if needed ──────────────────────
-    # In the real CAMELS-CH workflow, these come from the attribute tables.
-    # Here we generate simple numeric descriptors per basin.
-    N_STATIC = 4
-    _rng = np.random.RandomState(42)
-    static_attrs = {}
-    for _i, _bid in enumerate(basin_ids_all):
-        static_attrs[_bid] = _rng.randn(N_STATIC).astype(np.float32)
+    # Fit descriptor scaling across the basins used in training.
+    _attribute_names = ["area", "elev_mean", "slope_mean", "glac_area"]
+    _attribute_path = Path(__file__).parent.parent / "data" / "processed" / "catchment_attributes.csv"
+    _attributes = pd.DataFrame(0.0, index=basin_ids_all, columns=_attribute_names)
+    if _attribute_path.exists():
+        _raw_attributes = pd.read_csv(_attribute_path, index_col=0)
+        _raw_attributes.index = _raw_attributes.index.astype(str)
+        _attributes = _raw_attributes.reindex(index=basin_ids_all, columns=_attribute_names)
+        _attributes = _attributes.apply(pd.to_numeric, errors="coerce")
+        _attributes = _attributes.fillna(_attributes.median()).fillna(0.0)
+    _deviation = _attributes.std(ddof=0).replace(0, 1.0)
+    _scaled_attributes = (_attributes - _attributes.mean()) / _deviation
+    N_STATIC = len(_attribute_names)
+    static_attrs = {
+        _bid: _scaled_attributes.loc[_bid].to_numpy(dtype=np.float32)
+        for _bid in basin_ids_all
+    }
 
     # ── Per-basin: normalise, create sequences, split ─────────────────────
     X_reg_train_list, y_reg_train_list, s_reg_train_list = [], [], []
@@ -1358,11 +1353,10 @@ def _(
         _df = basin_data_all[_bid].copy()
 
         # Temporal split
-        _df_tr = _df.loc[:DEFAULT_TRAIN_END].copy()
-        _df_va = _df.loc[DEFAULT_TRAIN_END:DEFAULT_VAL_END].iloc[1:].copy()
-        _df_te = _df.loc[DEFAULT_VAL_END:].iloc[1:].copy()
+        _splits = temporal_split(_df)
+        _df_tr, _df_va, _df_te = (_splits[part].copy() for part in ("train", "val", "test"))
 
-        if len(_df_tr) < SEQ_LEN + 10 or len(_df_va) < SEQ_LEN + 1:
+        if len(_df_tr) < SEQ_LEN + 10 or len(_df_va) < SEQ_LEN:
             continue  # skip basins with insufficient data
 
         # Normalise (fit on train only)
@@ -1374,22 +1368,20 @@ def _(
             _part[_forcing_cols] = _fnorm.transform(_part[_forcing_cols].values)
             _part[DEFAULT_TARGET] = _tnorm.transform(_part[[DEFAULT_TARGET]].values).ravel()
 
-        _df_tr = _df_tr.dropna()
-        _df_va = _df_va.dropna()
-        _df_te = _df_te.dropna()
-
         # Create sequences
         for _part, _xl, _yl, _sl in [
             (_df_tr, X_reg_train_list, y_reg_train_list, s_reg_train_list),
             (_df_va, X_reg_val_list, y_reg_val_list, s_reg_val_list),
             (_df_te, X_reg_test_list, y_reg_test_list, s_reg_test_list),
         ]:
-            if len(_part) < SEQ_LEN + 1:
+            if len(_part) < SEQ_LEN:
                 continue
             _X, _y, _d = create_sequences(
                 _part, forcing_vars=_forcing_cols, target_var=DEFAULT_TARGET,
                 seq_length=SEQ_LEN, stride=1,
             )
+            if len(_X) == 0:
+                continue
             _xl.append(_X)
             _yl.append(_y)
             # Broadcast static attributes to match number of sequences
@@ -1439,7 +1431,8 @@ def _(
     reg_optimizer = torch.optim.Adam(regional_model.parameters(), lr=1e-3)
     reg_loss_fn = nn.MSELoss()
 
-    _ckpt_dir_reg = Path(__file__).parent.parent / "models" / "saved" / "lstm_regional"
+    _checkpoint_name = "quick_lstm_regional" if QUICK_RUN else "lstm_regional"
+    _ckpt_dir_reg = Path(__file__).parent.parent / "models" / "saved" / _checkpoint_name
 
     history_regional = train_model(
         model=regional_model,
@@ -1447,7 +1440,7 @@ def _(
         val_loader=reg_val_loader,
         optimizer=reg_optimizer,
         loss_fn=reg_loss_fn,
-        n_epochs=50,
+        n_epochs=3 if QUICK_RUN else 50,
         device=device,
         patience=10,
         checkpoint_dir=_ckpt_dir_reg,
@@ -1655,16 +1648,12 @@ def _(mo):
 
 @app.cell
 def _(
-    Path,
-    comparison_df,
-    compute_all_metrics,
     metrics_test,
     np,
     pd,
     per_basin_df,
 ):
-    # ── Build summary comparison table ────────────────────────────────────
-    _project_root = Path(__file__).parent.parent
+    # ── Summarise the single-basin and regional runs ──────────────────────
 
     # Gather all available results
     _results = {
@@ -1684,28 +1673,11 @@ def _(
             "PBIAS": per_basin_df["pbias"].median(),
         }
 
-    # Try to load XGBoost results
-    for _name, _file in [
-        ("XGBoost (single)", "xgboost_single.parquet"),
-        ("XGBoost (regional)", "xgboost_regional.parquet"),
-    ]:
-        _path = _project_root / "outputs" / "predictions" / _file
-        if _path.exists():
-            _df = pd.read_parquet(_path)
-            _test = _df[_df["split"] == "test"]
-            if len(_test) > 0:
-                _m = compute_all_metrics(_test["observed"].values, _test["predicted"].values)
-                _results[_name] = {
-                    "NSE": _m["nse"],
-                    "KGE": _m["kge"],
-                    "RMSE": _m["rmse"],
-                    "PBIAS": _m["pbias"],
-                }
-
+    # The single-basin and regional rows describe their own test footprints.
     summary_table = pd.DataFrame(_results).T.round(4)
-    print("=== Model Comparison (Test Period) ===\n")
+    print("=== LSTM Evaluation on Each Run’s Test Data ===\n")
     print(summary_table.to_string())
-    print("\nNote: If XGBoost results are missing, run NB05 first.")
+    print("\nUse NB14 to compare models on the same test basins and dates.")
     return (summary_table,)
 
 
@@ -1731,19 +1703,25 @@ def _(mo):
 def _(
     FOCUS_BASIN,
     Path,
+    QUICK_RUN,
+    USE_SYNTHETIC,
+    basin_data_all,
     basin_ids_test_list,
     dates_reg_test_dict,
     dates_test,
     np,
     obs_test_orig,
-    pd,
     pred_test_orig,
     reg_obs_all,
     reg_preds_all,
     save_predictions,
 ):
+    from src.data_loader import processed_dataset as _processed_dataset
+
     _project_root = Path(__file__).parent.parent
-    _out_dir = _project_root / "outputs" / "predictions"
+    _output_name = "quick_predictions" if QUICK_RUN else "predictions"
+    _out_dir = _project_root / "outputs" / _output_name
+    _dataset = "NB06 synthetic" if USE_SYNTHETIC else _processed_dataset(basin_data_all)
 
     # ── Single-basin predictions ──────────────────────────────────────────
     save_predictions(
@@ -1754,6 +1732,8 @@ def _(
         split=np.array(["test"] * len(dates_test)),
         model_name="lstm_single",
         output_dir=_out_dir,
+        dataset=_dataset,
+        lead_days=0,
     )
 
     # ── Regional predictions ──────────────────────────────────────────────
@@ -1772,20 +1752,13 @@ def _(
             split=np.array(["test"] * len(reg_preds_all)),
             model_name="lstm_regional",
             output_dir=_out_dir,
+            dataset=_dataset,
+            lead_days=0,
         )
     else:
-        # Fallback: save with index-based "dates"
-        save_predictions(
-            basin_ids=np.array(basin_ids_test_list),
-            dates=pd.date_range("2011-01-01", periods=len(reg_preds_all), freq="D"),
-            observed=reg_obs_all,
-            predicted=reg_preds_all,
-            split=np.array(["test"] * len(reg_preds_all)),
-            model_name="lstm_regional",
-            output_dir=_out_dir,
-        )
+        raise ValueError("Regional predictions and test dates must have the same length.")
 
-    print("\nPredictions saved.  These will be used in NB07 and NB14.")
+    print(f"\nPredictions saved to {_out_dir}.")
     return
 
 

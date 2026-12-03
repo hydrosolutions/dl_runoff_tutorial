@@ -1,8 +1,8 @@
 # Implementation Plan
 
 > **Status**: Active
-> **Last Updated**: 2026-02-25
-> **Current Phase**: Phase 5 Polish (all review gaps filled)
+> **Last Updated**: 2026-12-03
+> **Current Phase**: Phase 5, ready for a guided pilot with synthetic or daily CSV input
 
 This document tracks the implementation plan for the Deep Learning Runoff Tutorial project. Update this file as tasks are completed or new requirements emerge.
 
@@ -32,11 +32,13 @@ Hydrologists with:
 
 ---
 
-## Current Focus: Remaining Content Gaps + Phase 5 Polish
+## Current Focus: Pilot preparation
 
-> Phase 0 src/ fixes are **complete** (2026-02-25). All 15 notebooks are
-> implemented and runnable. The remaining work is minor content additions
-> (marked **(Review)** in the notebook sections below) and Phase 5 polish.
+Sixteen notebooks are available. Notebooks 03–06 cover same-day simulation
+with historical forcing. Notebook 16 teaches an explicit one-day-ahead
+forecast with persistence and optional Nepal observations. The guided pilot
+can use the synthetic or daily CSV path. Windows verification and learner
+feedback are still open for a public self-study release.
 
 ---
 
@@ -88,8 +90,7 @@ notebooks depend on correct behaviour here.
       `test_evaluation.py`.
 - [x] **Verify `.gitignore` covers runtime dirs.** Confirmed: `data/`,
       `models/saved/`, `outputs/`, `.venv/` all covered.
-- [ ] **Add tutorial completion status to README.** Be transparent that
-      some notebooks have minor content gaps (see notebook status below).
+- [x] **Add tutorial completion status to README.** Mark it as a pilot draft.
 
 ---
 
@@ -271,9 +272,42 @@ notebooks depend on correct behaviour here.
 ## Phase 5: Polish & Distribution
 
 ### Documentation
-- [ ] Complete README with clear instructions
-- [ ] Add inline documentation to all notebooks
-- [ ] Create "quick start" guide
+- [x] Complete README with clear instructions
+- [x] Provide explanatory material and code walkthroughs in all 16 notebooks
+- [x] Add an offline quick start, a CPU LSTM preset, and PowerShell setup instructions
+- [x] Restore the MIT license referenced in the README
+- [x] Correct CAMELS-CH, Kratzert and Lees citations and link evaluation sources
+
+### Pilot implementation
+- [x] Distinguish retrospective streamflow simulation from issue-time forecasting
+- [x] Match prediction datasets, lead and test basin–dates in the final comparison
+- [x] Validate point-prediction files before reading them into metric notebooks
+- [x] Compute the synthetic runoff-bound penalty in physical units and align it
+      with the target day's available water
+- [x] Add the Nepal transfer exercise with synthetic data, daily CSV and an
+      opt-in SAPPHIRE Flow observation reader
+- [x] Verify the API method, bearer authentication, timestamp and unit schema
+      against the SAPPHIRE Flow API contract
+- [x] Run the Nepal exercise with synthetic and daily CSV input and verify
+      the bearer request and response mapping with fixture data
+- [x] Verify live authentication and observation availability on Nepal staging
+- [x] Verify the short-window rating preview on Nepal staging with a populated
+      Chatara response and an empty Arughat response
+- [ ] Obtain an approved daily-mean discharge series and its time support for
+      real-data day-ahead training and verification. Use the live API preview
+      to examine rating provenance and the synthetic or daily CSV path to fit
+      the forecasting model.
+
+On 3 December 2026 the workshop key listed 21 river stations. Station 445
+(Burhi Gandaki at Arughat) returned empty stored discharge for the sampled
+week in July 2025 and the seven Nepal calendar days ending 2 December 2026.
+The scoped 30-day latest lookup returned non-null stored discharge at 0 of 21
+stations across the measured, manual-import, component-derived and
+rating-curve-derived sources. Measured water level was visible at 18 of 21.
+The separate provisional history endpoint returned 78 native estimates in a
+two-day sample at station 695 (Saptakosi at Chatara). All carried an expired
+curve warning, unassessed source QC and an unverified gauge-zero assumption.
+The same endpoint returned no source points for Arughat in that window.
 
 ### JupyterHub Compatibility (Deferred)
 - [ ] Export script for `.ipynb` conversion
@@ -281,10 +315,25 @@ notebooks depend on correct behaviour here.
 - [ ] JupyterHub-specific instructions
 
 ### Final Review
-- [ ] Test full tutorial flow
-- [ ] Review for pedagogical clarity
-- [ ] Check all code runs without errors
+- [x] Pass the 88 unit tests and check all 16 notebooks with marimo
+- [x] Smoke-test the CAMELS-CH modelling path, including the quick LSTM run,
+      and exercise the evaluation notebooks with both point and interval files
+- [x] Run all 16 notebooks headlessly at default training settings on macOS
+      with locked Python 3.12 dependencies and CAMELS-CH v0.9 in the initial pilot validation
+- [x] Review the learner path, align the roadmap and finish the custom-data
+      example, including gap handling and the issue-time cutoff
+- [x] Address the follow-up review findings. Use calendar-day model windows
+      and XGBoost's selected validation booster. Compare matched model scores
+      with paired time blocks and a shared early/late cutoff. Cite the
+      CAMELS-CH and LSTM snow studies and assess each predicted quantile
+      against its own nominal frequency.
+- [ ] Repeat the full default-duration neural training runs after the
+      follow-up fixes. The follow-up verification used the published quick
+      LSTM preset and two-epoch runs for the full regional LSTM,
+      TSMixer/Mamba and probabilistic models.
+- [ ] Test installation and notebook launch on a learner's Windows machine
 - [ ] Gather feedback from target audience
+- [ ] Run the Nepal CSV exercise with a vetted real daily discharge record
 
 ---
 

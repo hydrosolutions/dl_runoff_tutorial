@@ -11,9 +11,24 @@ from src.data_loader import (
     Normalizer,
     create_sequences,
     create_tabular_features,
+    load_predictions,
+    save_predictions,
     spatial_split,
     temporal_split,
 )
+
+
+def test_prediction_io_distinguishes_point_and_interval_files(tmp_path):
+    save_predictions(
+        np.array(["A"]), np.array(["2024-06-01"]), np.array([1.0]), np.array([1.2]),
+        np.array(["test"]), "point", tmp_path, dataset="CAMELS-CH v0.9", lead_days=0,
+    )
+    frame = load_predictions("point", tmp_path)
+    assert frame.attrs == {"dataset": "CAMELS-CH v0.9", "lead_days": 0}
+
+    frame.rename(columns={"predicted": "q50"}).to_parquet(tmp_path / "interval.parquet")
+    with pytest.raises(ValueError, match="not a point prediction file"):
+        load_predictions("interval", tmp_path)
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +146,14 @@ class TestTemporalSplit:
         total = len(splits["train"]) + len(splits["val"]) + len(splits["test"])
         assert total == len(sample_df)
 
+    def test_missing_cutoff_dates_do_not_drop_following_days(self, sample_df):
+        cutoffs = pd.to_datetime(["2000-06-30", "2000-09-30"])
+        data = sample_df.drop(cutoffs)
+        splits = temporal_split(data, "2000-06-30", "2000-09-30")
+        assert splits["val"].index[0] == pd.Timestamp("2000-07-01")
+        assert splits["test"].index[0] == pd.Timestamp("2000-10-01")
+        pd.testing.assert_frame_equal(pd.concat(splits.values()), data)
+
 
 # ---------------------------------------------------------------------------
 # Spatial split
@@ -182,12 +205,30 @@ class TestCreateSequences:
         seq_len = 30
         X0, y0, d0 = create_sequences(sample_df, seq_length=seq_len, forecast_horizon=0)
         X7, y7, d7 = create_sequences(sample_df, seq_length=seq_len, forecast_horizon=7)
-        # With horizon=7 we lose 7 samples at the end
-        assert len(X7) < len(X0)
-        # First input window should be identical
+        assert len(X7) == len(X0) - 7
         np.testing.assert_array_equal(X0[0], X7[0])
-        # But targets should differ (shifted by 7 days)
-        assert y0[0] != y7[0]
+        np.testing.assert_array_equal(y0[7:], y7)
+        assert d0[7:] == d7
+
+    def test_calendar_gap_and_unused_column(self):
+        days = pd.to_datetime(["2000-01-01", "2000-01-02", "2000-01-05", "2000-01-06", "2000-01-07"])
+        data = pd.DataFrame({"p": days.day, "q": days.day * 10, "swe": np.nan}, index=days)
+        X, y, dates = create_sequences(data, ["p"], "q", seq_length=2, forecast_horizon=1)
+        np.testing.assert_array_equal(X[:, :, 0], [[5, 6]])
+        np.testing.assert_array_equal(y, [70])
+        assert dates == [days[-1]]
+
+    def test_exact_fit_and_missing_required_value(self, sample_df):
+        data = sample_df.iloc[:3].copy()
+        X, y, dates = create_sequences(data, seq_length=3)
+        assert X.shape == (1, 3, 5)
+        assert dates == [data.index[-1]]
+        np.testing.assert_allclose(y, [data[DEFAULT_TARGET].iloc[-1]])
+        data.loc[data.index[1], "pet"] = np.nan
+        X, y, dates = create_sequences(data, seq_length=3)
+        assert X.shape == (0, 3, 5)
+        assert y.size == 0
+        assert dates == []
 
     def test_missing_target_raises(self, sample_df):
         with pytest.raises(ValueError, match="not found"):
@@ -208,6 +249,14 @@ class TestCreateSequences:
 # ---------------------------------------------------------------------------
 
 class TestCreateTabularFeatures:
+    def test_lag_and_rolling_window_preserve_missing_calendar_day(self):
+        dates = pd.to_datetime(["2000-01-01", "2000-01-02", "2000-01-04", "2000-01-05"])
+        data = pd.DataFrame({"pet": dates.day, DEFAULT_TARGET: dates.day}, index=dates)
+        features = create_tabular_features(data, lags=[1], rolling_windows=[2])
+        assert features.index.tolist() == [dates[1], dates[3]]
+        assert features["pet_lag1"].tolist() == [1, 4]
+        assert features["pet_roll_mean_2d"].tolist() == [1.5, 4.5]
+
     def test_has_lag_columns(self, sample_df):
         result = create_tabular_features(sample_df)
         assert "precipitation_lag1" in result.columns

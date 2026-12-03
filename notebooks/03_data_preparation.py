@@ -88,11 +88,11 @@ def _(mo):
     - It is publicly available on Zenodo (no registration required)
     - 331 catchments spanning Alpine to lowland conditions -- hydrologically diverse
     - High-quality observations with good temporal coverage
-    - Manageable size (fast to download and process)
+    - The original CAMELS-CH archive is about 247 MB
 
     > Hoege, M., et al. (2023). *CAMELS-CH: hydro-meteorological time series and landscape
     > attributes for 331 catchments in hydrologic Switzerland*.
-    > [doi:10.5281/zenodo.7944025](https://doi.org/10.5281/zenodo.7944025)
+    > [CAMELS-CH data paper](https://doi.org/10.5194/essd-15-5755-2023) · [Dataset v0.9](https://doi.org/10.5281/zenodo.15025258)
     """)
     return
 
@@ -144,14 +144,13 @@ def _():
     # Data directories
     RAW_DIR = _project_root / "data" / "raw"
     CAMELS_DIR = RAW_DIR / "CAMELS_CH"
-    PROCESSED_DIR = _project_root / "data" / "processed"
-    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    PROCESSED_ROOT = _project_root / "data" / "processed"
 
     print("All imports successful.")
     print(f"Project root : {_project_root}")
     print(f"Raw data dir : {RAW_DIR}")
     print(f"CAMELS-CH dir: {CAMELS_DIR}")
-    print(f"Processed dir: {PROCESSED_DIR}")
+    print(f"Processed data root: {PROCESSED_ROOT}")
     return (
         CAMELS_DIR,
         DEFAULT_FORCING_VARS,
@@ -160,7 +159,7 @@ def _():
         DEFAULT_VAL_END,
         Normalizer,
         Path,
-        PROCESSED_DIR,
+        PROCESSED_ROOT,
         RAW_DIR,
         camelsch,
         np,
@@ -620,28 +619,27 @@ def _(mo):
 
     #### What about snow?
 
-    You may have noticed that **snow water equivalent (SWE)** is not included in the
-    forcing variables. In Switzerland, roughly 44% of catchments have significant
-    snowmelt contributions, especially at higher elevations. Snow acts as a natural
-    reservoir: precipitation falls as snow in winter, accumulates, and is released as
-    melt in spring and summer -- creating a lag between precipitation input and
-    discharge output.
+    Snow stores winter precipitation and releases it later as melt. CAMELS-CH
+    provides daily **snow water equivalent (SWE)** from 2 September 1998 for
+    eligible catchments. The default model inputs omit SWE so the exercises can
+    use earlier periods with complete meteorology and discharge.
+    [Höge et al. (2023)](https://doi.org/10.5194/essd-15-5755-2023)
 
-    CAMELS-CH does not provide SWE as a time series forcing. However, the model can
-    still learn snowmelt dynamics implicitly:
+    Temperature helps distinguish conditions for snowfall and melt. Kratzert and
+    colleagues showed how an LSTM cell rose in winter and declined around spring
+    warming in one snow-influenced catchment. Their model used precipitation,
+    temperature, radiation and humidity.
+    [Kratzert et al. (2018)](https://doi.org/10.5194/hess-22-6005-2018)
 
-    - **Temperature** is a strong proxy for snow accumulation vs. melt (the
-      degree-day concept used in HBV and other conceptual models).
-    - **The LSTM's memory cell** is well suited to learning accumulation/release
-      patterns over weeks to months.
-    - Kratzert et al. (2019) showed that LSTMs trained on P, T, and PET alone
-      develop internal states that correlate with SWE -- the network effectively
-      learns a snow module from data.
+    Lees and colleagues recovered information about snow depth from LSTM states
+    trained on precipitation, temperature, potential evapotranspiration and
+    static catchment attributes. Whether the tutorial's models encode snow
+    dynamics can be tested against an independent snow record.
+    [Lees et al. (2022)](https://doi.org/10.5194/hess-26-3079-2022)
 
-    If you are working in a region where snow is critical, consider adding SWE from
-    reanalysis products (e.g. ERA5-Land) or a simple degree-day snow model as an
-    additional input feature. Notebook 10 (Physics-Informed DL) explores how to
-    encode such physical knowledge explicitly.
+    To test SWE as an input, compare models with and without it on the same
+    catchments and dates, and check when SWE is available if you use it in a
+    forecast. Notebook 10 explores how to encode physical constraints directly.
     """)
     return
 
@@ -1290,6 +1288,14 @@ def _(mo):
 
 
 @app.cell
+def _(PROCESSED_ROOT, USE_SYNTHETIC):
+    PROCESSED_DIR = PROCESSED_ROOT / "synthetic" if USE_SYNTHETIC else PROCESSED_ROOT
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"Saving this data preparation run to {PROCESSED_DIR}")
+    return (PROCESSED_DIR,)
+
+
+@app.cell
 def _(
     DEFAULT_FORCING_VARS,
     DEFAULT_TARGET,
@@ -1297,6 +1303,7 @@ def _(
     DEFAULT_VAL_END,
     Normalizer,
     PROCESSED_DIR,
+    USE_SYNTHETIC,
     all_basin_ids,
     attributes,
     missing_df,
@@ -1444,7 +1451,9 @@ def _(
     _ts_dir = PROCESSED_DIR / "timeseries"
     _ts_dir.mkdir(exist_ok=True)
     for _bid in selected_basins:
-        timeseries[_bid].to_parquet(_ts_dir / f"{_bid}.parquet")
+        _series = timeseries[_bid].copy(deep=False)
+        _series.attrs["dataset"] = "NB03 synthetic" if USE_SYNTHETIC else "CAMELS-CH v0.9"
+        _series.to_parquet(_ts_dir / f"{_bid}.parquet")
 
     print(f"\nAll processed data saved to: {PROCESSED_DIR}")
     print(f"  selected_basins.csv          ({n_selected} basin IDs)")
@@ -1658,7 +1667,7 @@ def _(mo):
 
     - Addor, N., et al. (2017). The CAMELS data set. *Hydrology and Earth System Sciences*, 21(10).
     - Hoege, M., et al. (2023). CAMELS-CH: hydro-meteorological time series and landscape attributes
-      for 331 catchments in hydrologic Switzerland. [doi:10.5281/zenodo.7944025](https://doi.org/10.5281/zenodo.7944025)
+      for 331 catchments in hydrologic Switzerland. [CAMELS-CH data paper](https://doi.org/10.5194/essd-15-5755-2023) · [Dataset v0.9](https://doi.org/10.5281/zenodo.15025258)
     - Kratzert, F., et al. (2019). Toward improved predictions in ungauged basins. *WRR*, 55(12).
     - Gupta, H. V., et al. (2009). Decomposition of the mean squared error and NSE performance
       criteria. *Journal of Hydrology*, 377(1-2), 80-91.

@@ -30,7 +30,7 @@ def _(mo):
     2. Decompose performance using hydrologically meaningful metrics (NSE, KGE, PBIAS, log-NSE)
     3. Build diagnostic visualizations that reveal *how* models fail
     4. Compare XGBoost and LSTM predictions systematically
-    5. Test whether performance differences are statistically significant
+    5. Estimate uncertainty in a paired performance difference
     6. Create a reusable evaluation template for all subsequent notebooks
 
     ## Learning Objectives
@@ -39,7 +39,7 @@ def _(mo):
 
     - **Interpret** NSE, KGE (and its decomposition), PBIAS, log-NSE, and FDC errors
     - **Diagnose** model failures using residual analysis, seasonal patterns, and flow regime analysis
-    - **Compare** models fairly using per-basin metrics and statistical tests
+    - **Compare** models on shared basin–dates using per-basin metrics and paired intervals
     - **Apply** this evaluation framework to any model you build later in the tutorial
     """)
     return
@@ -78,7 +78,7 @@ def _():
     )
     from src.evaluation import (
         evaluate_model, compare_models,
-        bootstrap_confidence_intervals, wilcoxon_test,
+        paired_nse_block_bootstrap,
         best_model_per_basin,
     )
     from src.data_loader import list_available_predictions, load_predictions
@@ -92,12 +92,12 @@ def _():
 
     print("All imports successful.")
     return (
-        Path, bootstrap_confidence_intervals, compare_models,
+        Path, paired_nse_block_bootstrap, compare_models,
         compute_all_metrics, evaluate_model, fdc_error,
         flow_duration_curve, kge, list_available_predictions,
         load_predictions, mae, mdates, nse, nse_log, np,
         pbias, pd, peak_flow_error, plt, rmse, sns, stats,
-        water_balance_error, wilcoxon_test, best_model_per_basin,
+        water_balance_error, best_model_per_basin,
     )
 
 
@@ -131,6 +131,8 @@ def _(mo):
 
 @app.cell
 def _(list_available_predictions, load_predictions, np, pd, Path):
+    from src.evaluation import select_aligned_predictions as _select_aligned_predictions
+
     # ------------------------------------------------------------------
     # Try to load real predictions from NB05 / NB06
     # ------------------------------------------------------------------
@@ -143,20 +145,25 @@ def _(list_available_predictions, load_predictions, np, pd, Path):
     USE_SYNTHETIC = len(available_models) == 0
 
     if not USE_SYNTHETIC:
-        # Load whatever is available
-        all_predictions = {}
+        _candidates = {}
         for model_name in available_models:
             try:
-                all_predictions[model_name] = load_predictions(model_name, pred_dir)
-                print(f"  Loaded {model_name}: {len(all_predictions[model_name]):,} rows")
-            except Exception as e:
+                _frame = load_predictions(model_name, pred_dir)
+                if (_frame.attrs.get("dataset"), _frame.attrs.get("lead_days")) == ("CAMELS-CH v0.9", 0):
+                    _candidates[model_name] = _frame
+            except (OSError, ValueError) as e:
                 print(f"  Could not load {model_name}: {e}")
+        all_predictions = _select_aligned_predictions(_candidates)
+        if all_predictions:
+            print(f"  Matched {len(all_predictions)} model(s) on shared CAMELS-CH test dates.")
+        for _excluded in _candidates.keys() - all_predictions.keys():
+            print(f"  Skipped {_excluded}: insufficient common test dates.")
         if len(all_predictions) == 0:
             USE_SYNTHETIC = True
 
     if USE_SYNTHETIC:
-        print("\nNo saved predictions found. Generating synthetic data for demonstration.")
-        print("(Run NB05 and NB06 first to use real model outputs.)\n")
+        print("\nNo comparable CAMELS-CH predictions found. Using synthetic examples.")
+        print("(Run NB03 and the full NB05/NB06 exercises first to compare their outputs.)\n")
 
         # -----------------------------------------------------------
         # Generate synthetic observed discharge + model predictions
@@ -263,9 +270,8 @@ def _(mo):
     | NSE Range | Meaning |
     |---|---|
     | NSE = 1.0 | Perfect prediction |
-    | NSE > 0.7 | Generally considered "good" in hydrology |
     | NSE = 0.0 | No better than predicting the long-term mean |
-    | NSE < 0.0 | Worse than the mean -- the model is harmful |
+    | NSE < 0.0 | Larger squared error than the mean of the evaluation observations |
 
     **Limitations:** NSE is dominated by high flows because it uses *squared* errors.
     A model can have NSE = 0.85 while completely failing during low-flow periods.
@@ -316,7 +322,11 @@ def _(mo):
     | **alpha** (variability) | $\sigma_{pred} / \sigma_{obs}$ | Does the model capture flow variability? alpha < 1 = too smooth |
     | **beta** (bias) | $\mu_{pred} / \mu_{obs}$ | Volume bias. beta > 1 = wet bias |
 
-    This decomposition is extremely powerful for diagnosis. For example:
+    Choose a benchmark that matches your task. The mean-flow benchmark is about
+    −0.41 for KGE and 0 for NSE. The two efficiencies also respond to different
+    error properties. [Knoben et al. (2019)](https://doi.org/10.5194/hess-23-4323-2019)
+
+    The decomposition helps diagnose errors. For example:
     - **r = 0.95, alpha = 0.7, beta = 1.0** tells you the model has good timing and
       no bias but is *too smooth* -- it is underestimating variability (damping peaks).
     - **r = 0.80, alpha = 1.0, beta = 1.15** tells you the model captures variability
@@ -480,15 +490,14 @@ def _(mo):
 
     **What does this mean for evaluation?**
 
-    - An NSE of 1.0 is not physically achievable -- even a "perfect" model cannot
-      reproduce errors in the observed data.
-    - McMillan et al. (2012) found typical rating curve uncertainties of 10-25% for
-      medium flows and up to 40-50% for high flows.
-    - When comparing models, differences in NSE of less than ~0.02-0.05 may be
-      within observational uncertainty and should not be over-interpreted.
-    - Consider reporting confidence intervals (see `bootstrap_confidence_intervals`
-      in `src/evaluation.py`) and statistical tests (see the Wilcoxon test in
-      Notebook 14) rather than single-point metric values.
+    - NSE measures agreement with the recorded discharge. Observation error
+      can reduce apparent model skill even when the simulated flow is accurate.
+    - Rating-curve uncertainty depends on the station and changes with the
+      flow regime. Extrapolation beyond measured flows deserves particular care.
+      [McMillan et al. (2012)](https://doi.org/10.1002/hyp.9384)
+    - For a small difference in scores, check whether the result persists across
+      events and under plausible changes to the discharge observations. When
+      estimating sampling uncertainty, account for serial dependence in daily flow.
     """)
     return
 
@@ -1085,7 +1094,7 @@ def _(all_predictions, model_names, np, pd, per_basin_metrics, plt, sns):
 
 
 # ---------------------------------------------------------------------------
-# Section 6: Statistical Significance
+# Section 6: Uncertainty in model differences
 # ---------------------------------------------------------------------------
 
 
@@ -1094,146 +1103,69 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 6. Statistical Significance Testing
+    ## 6. How uncertain is the difference in NSE?
 
-    When we see that LSTM has NSE = 0.82 and XGBoost has NSE = 0.78, is the
-    difference **real** or could it be due to chance? Two tools help us answer this:
+    Use two models' predictions for the same gauges and dates. In each basin,
+    subtract the baseline's NSE from the candidate's NSE, then average the
+    differences across gauges so each gauge has the same weight.
 
-    ### Bootstrap Confidence Intervals
+    A flood or recession can span several consecutive days. Resample blocks
+    of consecutive test dates to retain some of that dependence. Both models
+    and every gauge receive the same resampled dates, so the comparison stays
+    paired and gauges share the same events within each block. The resulting
+    interval describes variation across time for these fixed gauges.
+    [Künsch (1989)](https://doi.org/10.1214/aos/1176347265)
 
-    We resample the test data with replacement many times, computing NSE/KGE for
-    each resample. This gives us a distribution of metric values and a confidence
-    interval. If the confidence intervals of two models do not overlap, the
-    difference is likely real.
-
-    ### Wilcoxon Signed-Rank Test
-
-    A non-parametric test for paired data. We compute per-basin NSE for both
-    models and test whether the distribution of differences is significantly
-    different from zero. This is more appropriate than a t-test because metric
-    distributions are often skewed.
-
-    **Important caveat:** Statistical significance is not the same as practical
-    significance. A model that is "significantly" better by 0.01 NSE may not
-    justify the extra complexity in an operational setting.
+    We try 14- and 30-day blocks. These lengths illustrate how the result
+    depends on the choice of block. For your own data, use event duration and
+    serial dependence to guide the choice, and check whether the conclusions
+    change when you vary it. Complete blocks must fit on dates shared by all
+    gauges in the comparison.
     """)
     return
 
 
 @app.cell
-def _(all_predictions, bootstrap_confidence_intervals, model_names, np, pd, plt):
-    # Bootstrap confidence intervals for each model
-    ci_results = {}
-    print("=== Bootstrap 95% Confidence Intervals (1000 resamples) ===\n")
+def _(all_predictions, mo, model_names, paired_nse_block_bootstrap, pd, plt):
+    mo.stop(len(model_names) < 2, mo.md("Run two models to estimate uncertainty in their difference."))
 
-    for _m in model_names:
-        _df_m = all_predictions[_m]
-        _test_m = _df_m[_df_m["split"] == "test"]
-        ci = bootstrap_confidence_intervals(
-            _test_m["observed"].values,
-            _test_m["predicted"].values,
-            n_bootstrap=1000,
-            ci=0.95,
-            seed=42,
-        )
-        ci_results[_m] = ci
-        print(f"{_m}:")
-        print(f"  NSE = {ci['nse_mean']:.3f}  [{ci['nse_lower']:.3f}, {ci['nse_upper']:.3f}]")
-        print(f"  KGE = {ci['kge_mean']:.3f}  [{ci['kge_lower']:.3f}, {ci['kge_upper']:.3f}]")
-        print()
+    _regional_pair = ("xgboost_regional", "lstm_regional")
+    _baseline, _candidate = _regional_pair if set(_regional_pair) <= set(model_names) else model_names[:2]
+    _results = []
+    for _days in (14, 30):
+        try:
+            _ci = paired_nse_block_bootstrap(
+                all_predictions[_baseline], all_predictions[_candidate], block_days=_days,
+            )
+        except ValueError as _error:
+            print(f"{_days}-day blocks: {_error}")
+        else:
+            _results.append({"block_days": _days, **_ci})
 
-    # Visualize confidence intervals
-    fig_ci, (ax_ci1, ax_ci2) = plt.subplots(1, 2, figsize=(12, 5))
-
-    y_pos = np.arange(len(model_names))
-
-    for _ax, metric_prefix, _metric_label in [
-        (ax_ci1, "nse", "NSE"),
-        (ax_ci2, "kge", "KGE"),
-    ]:
-        means = [ci_results[_m][f"{metric_prefix}_mean"] for _m in model_names]
-        lowers = [ci_results[_m][f"{metric_prefix}_lower"] for _m in model_names]
-        uppers = [ci_results[_m][f"{metric_prefix}_upper"] for _m in model_names]
-
-        errors_low = [_m - l for _m, l in zip(means, lowers)]
-        errors_high = [u - _m for _m, u in zip(means, uppers)]
-
-        _ax.barh(y_pos, means, xerr=[errors_low, errors_high],
-                color="#4C72B0", edgecolor="black", linewidth=0.5,
-                capsize=4, error_kw={"linewidth": 1.5})
-        _ax.set_yticks(y_pos)
-        _ax.set_yticklabels(model_names)
-        _ax.set_xlabel(_metric_label)
-        _ax.set_title(f"{_metric_label} with 95% CI", fontsize=11, fontweight="bold")
-
-        # Add value labels
-        for _i, mean in enumerate(means):
-            _ax.text(mean + 0.005, _i, f"{mean:.3f}", va="center", fontsize=9)
-
-    fig_ci.suptitle("Bootstrap Confidence Intervals (Test Period)",
-                    fontsize=13, fontweight="bold", y=1.02)
-    fig_ci.tight_layout()
-    plt.show()
-    return (ci_results, fig_ci)
-
-
-@app.cell
-def _(model_names, np, per_basin_metrics, plt, wilcoxon_test):
-    # Wilcoxon signed-rank test: pairwise model comparisons
-    print("=== Wilcoxon Signed-Rank Test (Per-Basin NSE) ===\n")
-
-    if len(model_names) >= 2:
-        # Get the common set of basins across all models
-        common_basins = set(per_basin_metrics[model_names[0]].index)
-        for _m in model_names[1:]:
-            common_basins &= set(per_basin_metrics[_m].index)
-        common_basins = sorted(common_basins)
-
-        print(f"Number of basins in common: {len(common_basins)}\n")
-
-        # Pairwise comparisons
-        comparisons = []
-        for _i in range(len(model_names)):
-            for j in range(_i + 1, len(model_names)):
-                _m_a = model_names[_i]
-                _m_b = model_names[j]
-
-                _nse_a = per_basin_metrics[_m_a].loc[common_basins, "nse"].values
-                _nse_b = per_basin_metrics[_m_b].loc[common_basins, "nse"].values
-
-                try:
-                    result = wilcoxon_test(_nse_a, _nse_b, alpha=0.05)
-                    median_diff = np.median(_nse_b - _nse_a)
-                    sig_str = "YES" if result["significant"] else "NO"
-
-                    print(f"{_m_a} vs {_m_b}:")
-                    print(f"  Wilcoxon statistic = {result['statistic']:.1f}")
-                    print(f"  p-value = {result['p_value']:.4f}")
-                    print(f"  Significant at alpha=0.05? {sig_str}")
-                    print(f"  Median NSE difference ({_m_b} - {_m_a}) = {median_diff:+.4f}")
-                    print()
-                except ValueError as e:
-                    print(f"{_m_a} vs {_m_b}: Could not perform test -- {e}\n")
-    else:
-        print("Need at least 2 models for Wilcoxon test.")
+    if _results:
+        _table = pd.DataFrame(_results)
+        print(f"Mean per-basin NSE gain and 95% interval: {_candidate} minus {_baseline}")
+        print(_table.round(4).to_string(index=False))
+        _fig, _ax = plt.subplots(figsize=(9, 3))
+        _ax.hlines(_table["block_days"], _table["lower"], _table["upper"], color="steelblue")
+        _ax.scatter(_table["gain"], _table["block_days"], color="steelblue", label="Observed gain")
+        _ax.axvline(0, color="gray", linestyle="--", label="Equal NSE")
+        _ax.set_yticks(_table["block_days"])
+        _ax.set(xlabel="Mean gain in per-basin NSE", ylabel="Block length (days)")
+        _ax.legend()
+        _fig.tight_layout()
+        plt.show()
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Interpreting the Wilcoxon test:**
-
-    - **p < 0.05**: There is statistically significant evidence that the two models
-      perform differently across basins. But check the *magnitude* of the difference
-      -- a median NSE improvement of 0.005 is statistically significant with enough
-      basins but hydrologically meaningless.
-
-    - **p >= 0.05**: We cannot conclude the models are different. This does not mean
-      they are the same -- we may simply lack statistical power (too few basins).
-
-    **Practical significance rule of thumb:** An NSE improvement of less than 0.02--0.03
-    is generally not operationally meaningful, regardless of the p-value.
+    Check whether the interval spans zero and whether the estimated gain is
+    large enough to change a decision. A gain in NSE can coexist with larger
+    peak timing errors. Check the hydrographs and choose criteria that matter
+    for your use case. A short test record or a conclusion sensitive to block
+    length calls for more evidence.
     """)
     return
 
@@ -1526,9 +1458,9 @@ def _(mo):
        A model can be excellent for mid-flows but terrible for peaks or baseflow.
        Evaluate across regimes, not just overall.
 
-    5. **Statistical significance is not practical significance.**
-       Use bootstrap CIs and Wilcoxon tests, but always interpret in the context of
-       how much the improvement matters for your application.
+    5. **Report the paired effect and its uncertainty.**
+       Interpret the time-block interval alongside the magnitude of the gain
+       and the errors that matter for your application.
 
     6. **The evaluation framework is reusable.**
        The standard prediction format and evaluation functions established here will
@@ -1545,7 +1477,7 @@ def _(mo):
     - [ ] Check residuals for systematic patterns
     - [ ] Evaluate seasonal and flow-regime-specific performance
     - [ ] Compute per-basin metrics and check spatial patterns
-    - [ ] If comparing models: bootstrap CIs + Wilcoxon test
+    - [ ] If comparing models: check shared dates and estimate uncertainty with paired time blocks
     - [ ] Save predictions in the standard parquet format
 
     ### What's Next
@@ -1574,12 +1506,12 @@ def _(mo):
 
     - **Nash, J.E. and Sutcliffe, J.V.** (1970). "River flow forecasting through
       conceptual models. Part I -- A discussion of principles." *Journal of
-      Hydrology*, 10(3), 282--290.
+      Hydrology*, 10(3), 282--290. [Paper](https://doi.org/10.1016/0022-1694%2870%2990255-6)
 
     - **Gupta, H.V., Kling, H., Yilmaz, K.K. and Martinez, G.F.** (2009).
       "Decomposition of the mean squared error and NSE performance criteria:
       Implications for improving hydrological modelling." *Journal of Hydrology*,
-      377(1-2), 80--91.
+      377(1-2), 80--91. [Paper](https://doi.org/10.1016/j.jhydrol.2009.08.003)
 
     - **Kling, H., Fuchs, M. and Paulin, M.** (2012). "Runoff conditions in the
       upper Danube basin under an ensemble of climate change scenarios." *Journal

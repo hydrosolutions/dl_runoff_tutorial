@@ -15,10 +15,8 @@ def _(mo):
     mo.md(r"""
     # Notebook 15: Practical Guide & Next Steps
 
-    Congratulations on completing the Deep Learning for Runoff Forecasting tutorial!
-    This final notebook distils everything into **practical guidance** you can take
-    back to your own projects. Think of it as a reference card for the decisions you
-    will face when applying these methods to new data.
+    Use this guide to make the modelling decisions for your own catchment.
+    Notebook 16 puts those decisions into practice with a Nepal gauge exercise.
 
     ## What This Notebook Covers
 
@@ -300,8 +298,8 @@ def _(mo):
     #### Evaluation
     - [ ] Metrics computed on the held-out test set **only** (no train/val leakage)
     - [ ] Per-basin metrics reported alongside aggregated summaries
-    - [ ] Confidence intervals or bootstrap uncertainty reported for headline metrics
-    - [ ] Statistical significance tests used when comparing models (Wilcoxon signed-rank)
+    - [ ] Report paired score differences on shared gauges and dates
+    - [ ] Account for temporal dependence when estimating uncertainty (see Notebook 07)
     - [ ] Flow duration curves and hydrographs inspected visually -- not just numbers
 
     #### Reporting
@@ -339,29 +337,35 @@ def _(mo):
     | **CAMELS-DE** | Germany | 1555 | varies | Ebeling et al. (2024) |
     | **LamaH-CE** | Central Europe | 859 | 1981-2017 | Klingler et al. (2021) |
 
-    To switch datasets, modify `src/data_loader.py`:
+    Use the dataset provider's loader and map its fields to the daily table
+    below. Check units and available variables, then choose split dates for
+    the local period of record.
 
-    1. Update the download URL and extraction logic
-    2. Map column names to the standard format (`precipitation`, `temperature_mean`, etc.)
-    3. Adjust the temporal split dates for the new time period
+    ### Try a Nepal gauge
+
+    Open Notebook 16 for a one-day-ahead exercise with persistence, using a
+    synthetic monsoon catchment or an approved daily discharge record. A separate
+    SAPPHIRE Flow activity inspects provisional discharge converted from gauge
+    water levels, including the rating curves and quality warnings.
 
     ### Custom Data Preparation
 
-    For non-CAMELS data, you need to create a DataFrame with:
+    For the same-day rainfall–runoff examples, start with a table containing
+    one row per local calendar day. This example assumes that precipitation
+    totals are already in mm/day and temperature is a daily mean in °C.
 
     ```python
-    # Required columns (minimum)
-    df.columns = [
-        "date",            # datetime index
-        "precipitation",   # mm/day
-        "temperature_mean", # degrees C
-        "discharge_spec",  # mm/day (specific discharge = Q / area)
-    ]
+    import pandas as pd
 
-    # Optional but recommended
-    "temperature_min", "temperature_max",  # for snow processes
-    "pet",                                  # potential ET
-    "humidity", "radiation",               # energy balance
+    area_km2 = 325.0  # Substitute the upstream area at your gauge.
+    daily = (
+        pd.read_csv("catchment_daily.csv", parse_dates=["date"])
+        .set_index("date", verify_integrity=True)
+        .sort_index()
+        .asfreq("D")
+    )
+    daily["discharge_spec"] = 86.4 * daily["discharge_m3s"] / area_km2
+    model_data = daily[["precipitation", "temperature_mean", "discharge_spec"]]
     ```
 
     ### Key Preprocessing Steps
@@ -369,15 +373,13 @@ def _(mo):
     1. **Unit conversion**: Ensure discharge is in mm/day (specific discharge).
        Convert from m3/s: `Q_mm = Q_m3s * 86400 / (area_km2 * 1e6) * 1000`
 
-    2. **Quality control**: Flag and remove periods with:
-       - Missing data (> 10% gaps)
-       - Sensor errors (negative discharge, physically impossible values)
-       - Rating curve changes (sudden jumps in stage-discharge relationship)
-
-    3. **Gap filling**: For short gaps (< 5 days), linear interpolation is
-       acceptable. For longer gaps, consider excluding the period.
-
-    4. **Normalisation**: Always fit the normaliser on **training data only**:
+    2. **Quality control**: Review missing days, implausible values and rating
+       curve changes. Record the affected periods and decide whether to retain or
+       exclude them. Keep the source observations and quality flags with the record.
+    3. **Gaps and forecast timing**: Preserve daily gaps when building lags.
+       Score dates with valid observed targets. When filling inputs for a forecast
+       exercise, use only the information available at the issue time.
+    4. **Normalisation**: Fit the normaliser on training data only:
 
     ```python
     from src.data_loader import Normalizer
@@ -557,9 +559,10 @@ def _(mo):
     | 2021 | Nearing et al., "What role does hydrology play..." | The great debate paper |
     | 2021 | Hoedt et al., "MC-LSTM: Mass-Conserving LSTM" | Physics-informed architecture |
     | 2021 | Lim et al., "Temporal Fusion Transformers" | Interpretable multi-horizon forecasting |
-    | 2022 | Lees et al., "Benchmarking hydrological models" | Cross-dataset comparison |
+    | 2021 | [Lees et al.](https://doi.org/10.5194/hess-25-5517-2021) | LSTM and conceptual model benchmark in Great Britain |
     | 2023 | Gu & Dao, "Mamba: Linear-Time Sequence Modeling" | State-space models (next frontier) |
-    | 2024 | Frame et al., "Hybrid approaches" | Best of both worlds |
+    | 2022 | [Frame et al.](https://doi.org/10.5194/hess-26-3377-2022) | Benchmarking for extreme runoff events |
+    | 2024 | [Nearing et al.](https://doi.org/10.1038/s41586-024-07145-1) | Global riverine flood forecasting at explicit leads |
 
     ### Code Repositories
 
@@ -606,15 +609,14 @@ def _():
     available = list_available_predictions(PROJECT_ROOT / "outputs" / "predictions")
 
     print("=" * 60)
-    print("TUTORIAL COMPLETION STATUS")
+    print("SAVED PREDICTION FILES")
     print("=" * 60)
     if available:
-        print(f"Models trained and saved: {len(available)}")
+        print(f"Parquet files: {len(available)}")
         for m in available:
             print(f"  - {m}")
     else:
         print("No saved model predictions found.")
-        print("(This is fine if you ran notebooks with synthetic data.)")
     print("=" * 60)
     return
 
@@ -626,8 +628,7 @@ def _(mo):
 
     ## 8. Farewell
 
-    You have reached the end of the Deep Learning for Runoff Forecasting tutorial.
-    Let us recap what you have accomplished:
+    Here is what each modelling chapter contributes before the Nepal exercise:
 
     ### What You Built
 
@@ -642,9 +643,10 @@ def _(mo):
     - **Notebooks 08-09** *(optional)*: Explored modern architectures (Transformers,
       TSMixer, Mamba)
     - **Notebook 10**: Added physics constraints to improve model reliability
+    - **Notebook 11**: Evaluated quantile predictions and interval coverage
     - **Notebook 12** *(optional)*: Implemented a differentiable conceptual model
     - **Notebook 13**: Investigated non-stationarity and model robustness
-    - **Notebook 14**: Compared all models head-to-head with statistical rigour
+    - **Notebook 14**: Compared models on shared test dates at the same lead
     - **Notebook 15** *(this one)*: Assembled a practical toolkit for your own work
 
     ### The Most Important Lesson
@@ -660,11 +662,12 @@ def _(mo):
 
     ### Your Next Steps
 
-    1. **Pick a project**: Choose a catchment or dataset you care about
-    2. **Start simple**: XGBoost baseline first, then add complexity
-    3. **Iterate**: Use the evaluation framework from NB07 and NB14 to compare
-    4. **Share**: Publish your code and data, contribute to the community
-    5. **Stay current**: Follow the papers and repositories listed above
+    1. Try the one-day-ahead exercise in Notebook 16.
+    2. Choose a gauge and record when each input is available.
+    3. Use persistence for a day-ahead forecast or a calibrated conceptual model
+       for a historical rainfall–runoff simulation.
+    4. Compare models on the same period and describe how they handle peaks,
+       recessions and gaps.
 
     ### A Final Thought
 

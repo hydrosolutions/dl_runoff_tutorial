@@ -1434,6 +1434,7 @@ def _(
     diff_hbv_test_metrics,
     diff_hbv_test_obs,
     diff_hbv_test_pred,
+    hbv_data,
     hybrid_test_metrics,
     hybrid_test_obs,
     hybrid_test_pred,
@@ -1474,7 +1475,7 @@ def _(
     _fig, _ax = plt.subplots(figsize=(14, 5))
 
     _n = min(len(diff_hbv_test_obs), len(hybrid_test_obs))
-    _dates = pd.date_range("2005-07-01", periods=_n, freq="D")
+    _dates = hbv_data.index[2000 : 2000 + _n]
 
     _ax.plot(_dates, diff_hbv_test_obs[:_n], label="Observed",
              color="black", linewidth=1.2)
@@ -1503,11 +1504,12 @@ def _(
         _n = len(_obs)
         _df = pd.DataFrame({
             "basin_id": np.full(_n, "synthetic_01"),
-            "date": pd.date_range("2005-07-01", periods=_n, freq="D"),
+            "date": hbv_data.index[2000 : 2000 + _n],
             "observed": _obs,
             "predicted": _pred,
             "split": np.full(_n, "test"),
         })
+        _df.attrs.update(dataset="NB12 synthetic", lead_days=0)
         _filepath = _output_dir / f"{_name}.parquet"
         _df.to_parquet(_filepath, index=False)
         print(f"Saved: {_filepath}")

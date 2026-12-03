@@ -25,9 +25,9 @@ def _(mo):
     After completing this notebook, you will:
 
     1. **Understand non-stationarity** -- what it means and why it matters
-    2. **Detect it** -- apply trend and change-point analysis to flow data
+    2. **Explore changes** -- visualise annual and rolling statistics for observed flow
     3. **Quantify its impact on ML** -- measure performance degradation under temporal shift
-    4. **Compare model robustness** -- see which architectures degrade least
+    4. **Compare model robustness** -- compare score changes on the same gauges and dates
     5. **Know mitigation strategies** -- data augmentation, domain adaptation, physics constraints
     """)
     return
@@ -85,12 +85,8 @@ def _():
     # -- project imports --
     sys.path.insert(0, str(Path(__file__).parent.parent))
 
-    from src.metrics import nse, kge, compute_all_metrics
-    from src.evaluation import (
-        evaluate_model,
-        compare_models,
-        bootstrap_confidence_intervals,
-    )
+    from src.metrics import compute_all_metrics
+    from src.evaluation import select_aligned_predictions
     # Plotting defaults
     plt.rcParams["figure.figsize"] = (10, 5)
     plt.rcParams["figure.dpi"] = 100
@@ -111,15 +107,11 @@ def _():
         PREDICTIONS_DIR,
         PROJECT_ROOT,
         Path,
-        bootstrap_confidence_intervals,
-        compare_models,
         compute_all_metrics,
-        evaluate_model,
-        kge,
         np,
-        nse,
         pd,
         plt,
+        select_aligned_predictions,
         sns,
         sys,
     )
@@ -131,20 +123,21 @@ def _(PREDICTIONS_DIR, np, pd, Path):
     # Load real predictions OR generate synthetic fallback
     # ======================================================================
 
+    from src.data_loader import load_predictions as _load_predictions
+
     def _load_or_generate_predictions():
-        """Dynamically load whatever predictions exist, or create synthetic data."""
+        """Read the CAMELS-CH simulation cohort or generate a teaching example."""
         model_preds = {}
 
         if PREDICTIONS_DIR.exists():
             parquet_files = sorted(PREDICTIONS_DIR.glob("*.parquet"))
             for fpath in parquet_files:
                 try:
-                    df = pd.read_parquet(fpath)
-                    required = {"basin_id", "date", "observed", "predicted", "split"}
-                    if required.issubset(df.columns):
+                    df = _load_predictions(fpath.stem, PREDICTIONS_DIR)
+                    if (df.attrs.get("dataset"), df.attrs.get("lead_days")) == ("CAMELS-CH v0.9", 0):
                         model_preds[fpath.stem] = df
-                except Exception:
-                    pass
+                except (OSError, ValueError) as error:
+                    print(f"Skipping {fpath.name}: {error}")
 
         if model_preds:
             print(f"Loaded predictions for {len(model_preds)} model(s): "
@@ -156,51 +149,66 @@ def _(PREDICTIONS_DIR, np, pd, Path):
         print("No saved predictions found -- generating synthetic data.")
         using_synthetic = True
 
-        rng = np.random.RandomState(42)
-        n_days = 365 * 30  # 30 years: 1990-2019
-        dates = pd.date_range("1990-01-01", periods=n_days, freq="D")
-        basins = [f"basin_{i:03d}" for i in range(5)]
+        rng = np.random.default_rng(42)
+        dates = pd.date_range("1990-01-01", "2019-12-31", freq="D")
+        index = pd.MultiIndex.from_product(
+            [[f"basin_{i:03d}" for i in range(5)], dates], names=["basin_id", "date"]
+        )
+        reference = index.to_frame(index=False)
+        t = (reference["date"] - dates[0]).dt.days.to_numpy()
+        seasonal = 3.0 + 2.5 * np.sin(2 * np.pi * t / 365.25 - np.pi / 4)
+        reference["observed"] = np.maximum(seasonal + 0.0003 * t + rng.normal(0, 0.8, len(t)), 0)
+        reference["split"] = np.select(
+            [reference["date"] < "2006-01-01", reference["date"] < "2011-01-01"],
+            ["train", "val"], default="test",
+        )
 
-        for model_name, noise_std, bias_trend in [
-            ("xgboost", 1.5, 0.00),
-            ("lstm", 1.0, 0.00),
-            ("physics_lstm", 0.9, 0.00),
-        ]:
-            rows = []
-            for bid in basins:
-                # Synthetic observed: seasonal + trend + noise
-                t = np.arange(n_days)
-                seasonal = 3.0 + 2.5 * np.sin(2 * np.pi * t / 365.25 - np.pi / 4)
-                trend = 0.0003 * t  # slow upward trend (non-stationarity)
-                obs = seasonal + trend + rng.normal(0, 0.8, n_days)
-                obs = np.maximum(obs, 0.0)
-
-                # Predicted: captures pattern with model-specific noise
-                pred = obs + rng.normal(bias_trend * t, noise_std, n_days)
-                pred = np.maximum(pred, 0.0)
-
-                # Assign splits
-                split_labels = np.full(n_days, "test", dtype=object)
-                split_labels[dates < "2006-01-01"] = "train"
-                split_labels[(dates >= "2006-01-01") & (dates < "2011-01-01")] = "val"
-
-                for i in range(n_days):
-                    rows.append({
-                        "basin_id": bid,
-                        "date": dates[i],
-                        "observed": obs[i],
-                        "predicted": pred[i],
-                        "split": split_labels[i],
-                    })
-            model_preds[model_name] = pd.DataFrame(rows)
-
+        # Compare different error patterns against the same observed flows.
+        days_into_test = (reference["date"] - pd.Timestamp("2011-01-01")).dt.days.clip(lower=0)
+        for name, noise, drift in [("Demo A", 1.0, 0.0), ("Demo B", 1.0, 0.00014), ("Demo C", 1.5, 0.0)]:
+            prediction = reference["observed"] + days_into_test * drift + rng.normal(0, noise, len(t))
+            model_preds[name] = reference.assign(predicted=np.maximum(prediction, 0))
         return model_preds, using_synthetic
 
     model_predictions, USING_SYNTHETIC = _load_or_generate_predictions()
-    available_models = sorted(model_predictions.keys())
-    print(f"\nAvailable models: {available_models}")
+    print(f"\nAvailable models: {sorted(model_predictions)}")
     print(f"Using synthetic data: {USING_SYNTHETIC}")
-    return USING_SYNTHETIC, available_models, model_predictions
+    return USING_SYNTHETIC, model_predictions
+
+
+@app.cell
+def _(model_predictions, select_aligned_predictions):
+    _basin_counts = {
+        name: frame.loc[frame["split"].eq("test"), "basin_id"].nunique()
+        for name, frame in model_predictions.items()
+    }
+    _order = sorted(_basin_counts, key=_basin_counts.get, reverse=True)
+    _ordered = {name: model_predictions[name] for name in _order}
+    _regional = {name: frame for name, frame in _ordered.items() if _basin_counts[name] > 1}
+    matched_predictions = select_aligned_predictions(_regional)
+    if len(matched_predictions) < 2:
+        matched_predictions = select_aligned_predictions(_ordered)
+    available_models = list(matched_predictions)
+    if available_models:
+        _support = matched_predictions[available_models[0]]
+        print(f"Matched test set: {_support['basin_id'].nunique()} gauge(s) and {len(_support):,} basin–dates")
+        print(f"Models in comparison: {', '.join(available_models)}")
+    _excluded = sorted(model_predictions.keys() - matched_predictions.keys())
+    if _excluded:
+        print(f"Models outside the shared comparison: {', '.join(_excluded)}")
+    return available_models, matched_predictions
+
+
+@app.cell
+def _(model_predictions, pd):
+    # Use one long reference record for both the descriptive plots and retraining.
+    _name = max(model_predictions, key=lambda name: len(model_predictions[name]))
+    reference_flows = model_predictions[_name][["basin_id", "date", "observed", "split"]].copy()
+    reference_flows["date"] = pd.to_datetime(reference_flows["date"])
+    reference_flows = reference_flows.sort_values(["basin_id", "date"])
+    print(f"Reference observations: {_name} ({reference_flows['date'].min():%Y-%m-%d} to "
+          f"{reference_flows['date'].max():%Y-%m-%d})")
+    return (reference_flows,)
 
 
 @app.cell(hide_code=True)
@@ -225,7 +233,7 @@ def _(mo):
     Before worrying about ML, let us look for non-stationarity in the data itself.
     We will:
 
-    1. Compute **annual mean flow** and look for monotonic trends (Mann-Kendall)
+    1. Plot **annual mean flow** with a descriptive linear trend
     2. Use **moving-window statistics** to see how variability shifts over time
     3. Identify **regime shifts** where the mean or variance jumps abruptly
     """)
@@ -233,17 +241,12 @@ def _(mo):
 
 
 @app.cell
-def _(model_predictions, np, pd, plt, available_models):
+def _(reference_flows, np, plt):
     # ======================================================================
     # 3a. Annual mean flow trends
     # ======================================================================
 
-    # Pick the first model to get the observed data (same across all models)
-    _ref_model = available_models[0]
-    _ref_df = model_predictions[_ref_model].copy()
-
-    # Use all data (train + val + test) for trend analysis
-    _ref_df["date"] = pd.to_datetime(_ref_df["date"])
+    _ref_df = reference_flows.copy()
     _ref_df["year"] = _ref_df["date"].dt.year
 
     # Annual mean observed discharge per basin
@@ -264,11 +267,11 @@ def _(model_predictions, np, pd, plt, available_models):
         ax = _axes[_idx]
         ax.plot(_sub["year"], _sub["observed"], "o-", markersize=4,
                 label="Annual mean Q")
-        # Linear trend
-        _z = np.polyfit(_sub["year"], _sub["observed"], 1)
-        _p = np.poly1d(_z)
-        ax.plot(_sub["year"], _p(_sub["year"]), "r--", linewidth=2,
-                label=f"Trend: {_z[0]:+.4f} mm/d per year")
+        if len(_sub) >= 2:
+            _z = np.polyfit(_sub["year"], _sub["observed"], 1)
+            _p = np.poly1d(_z)
+            ax.plot(_sub["year"], _p(_sub["year"]), "r--", linewidth=2,
+                    label=f"Trend: {_z[0]:+.4f} mm/d per year")
         ax.set_xlabel("Year")
         if _idx == 0:
             ax.set_ylabel("Mean Annual Q (mm/d)")
@@ -284,16 +287,12 @@ def _(model_predictions, np, pd, plt, available_models):
 
 
 @app.cell
-def _(model_predictions, np, pd, plt, available_models):
+def _(reference_flows, np, plt):
     # ======================================================================
-    # 3b. Moving-window statistics (10-year rolling mean and std)
+    # 3b. Moving-window statistics
     # ======================================================================
 
-    # Use the model with the most data for rolling statistics
-    _best_model = max(available_models, key=lambda m: len(model_predictions[m]))
-    _ref_df2 = model_predictions[_best_model].copy()
-    _ref_df2["date"] = pd.to_datetime(_ref_df2["date"])
-    _ref_df2 = _ref_df2.sort_values(["basin_id", "date"]).set_index("date")
+    _ref_df2 = reference_flows.set_index("date")
 
     _basins2 = _ref_df2["basin_id"].unique()[:3]
 
@@ -302,15 +301,13 @@ def _(model_predictions, np, pd, plt, available_models):
     if _axes2.ndim == 1:
         _axes2 = _axes2.reshape(-1, 1)
 
-    # Adaptive window: use 1-year rolling if data is short, 3-year if long
-    _per_basin_len = len(_ref_df2) // max(len(_basins2), 1)
-    _window = min(365 * 3, _per_basin_len // 3)  # at most 1/3 of data
-    _window = max(_window, 30)  # at least 30 days
+    _per_basin_days = (_ref_df2.index.max() - _ref_df2.index.min()).days + 1
+    _window = max(30, min(365 * 3, _per_basin_days // 3))
 
     for _col_idx, _bid in enumerate(_basins2):
         _sub = _ref_df2[_ref_df2["basin_id"] == _bid]["observed"]
-        _rolling_mean = _sub.rolling(_window, min_periods=_window // 2).mean()
-        _rolling_std = _sub.rolling(_window, min_periods=_window // 2).std()
+        _rolling_mean = _sub.rolling(f"{_window}D", min_periods=_window // 2).mean()
+        _rolling_std = _sub.rolling(f"{_window}D", min_periods=_window // 2).std()
 
         # Rolling mean
         _axes2[0, _col_idx].plot(_sub.index, _rolling_mean, color="steelblue",
@@ -325,13 +322,12 @@ def _(model_predictions, np, pd, plt, available_models):
         _axes2[1, _col_idx].set_title(f"{_bid}: Rolling Std ({_win_label})")
         _axes2[1, _col_idx].set_ylabel("Std Q (mm/d)" if _col_idx == 0 else "")
 
-    _fig2.suptitle("Moving-Window Statistics Reveal Non-Stationarity", fontsize=14,
+    _fig2.suptitle("Rolling Statistics of Observed Discharge", fontsize=14,
                    y=1.02)
     plt.tight_layout()
     plt.show()
 
-    print("Changing rolling statistics indicate that the data-generating process")
-    print("is shifting over time -- a hallmark of non-stationarity.")
+    print("Compare the changes with gauge history, weather and catchment management.")
     return
 
 
@@ -340,23 +336,16 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 4. Why Non-Stationarity Breaks ML
+    ## 4. How Test Skill Changes over Time
 
     Machine learning models optimise their parameters to minimise error on the
     **training distribution**. When the test data come from a different
-    distribution (because the climate or catchment has changed), performance
-    degrades. This is known as **distribution shift** or **dataset shift**.
+    distribution (for example, after a change in the catchment), performance
+    can change. This is known as **distribution shift** or **dataset shift**.
 
-    ### The Experiment
-
-    We simulate this by:
-
-    1. Fixing the **test period** (most recent years)
-    2. Training on progressively **older** data
-    3. Measuring how performance degrades as the **temporal gap** grows
-
-    If the world were stationary, the gap would not matter. In a non-stationary
-    world, older training data becomes less representative of current conditions.
+    First, plot scores year by year for the models already trained.
+    A change in skill can reflect which events fall in each window as well as
+    a change in the rainfall–runoff relationship.
     """)
     return
 
@@ -365,11 +354,9 @@ def _(mo):
 def _(
     available_models,
     compute_all_metrics,
-    model_predictions,
-    np,
+    matched_predictions,
     pd,
     plt,
-    sns,
 ):
     # ======================================================================
     # 4. Temporal gap experiment
@@ -408,7 +395,7 @@ def _(
                 })
         return pd.DataFrame(results)
 
-    gap_results = _temporal_gap_analysis(model_predictions)
+    gap_results = _temporal_gap_analysis(matched_predictions)
 
     if not gap_results.empty:
         _fig3, _axes3 = plt.subplots(1, 2, figsize=(14, 5))
@@ -442,8 +429,7 @@ def _(
         plt.tight_layout()
         plt.show()
 
-        print("If lines trend downward, the model is degrading with temporal distance")
-        print("from the training period -- a signature of non-stationarity impact.")
+        print("These are annual scores on matched basin–dates. Check which events drove the changes.")
     else:
         print("Insufficient test data for temporal gap analysis.")
     return (gap_results,)
@@ -458,7 +444,7 @@ def _(mo):
 
     Now we take a more systematic approach. We train a simple model on
     **progressively older** windows and test on the same recent period, measuring
-    how performance degrades with the temporal gap.
+    how performance changes with the temporal gap.
 
     > In practice you would retrain your full LSTM or XGBoost here. For
     > computational efficiency in this tutorial we use a lightweight linear
@@ -468,25 +454,24 @@ def _(mo):
 
 
 @app.cell
-def _(compute_all_metrics, model_predictions, np, pd, plt, available_models):
+def _(compute_all_metrics, reference_flows, np, pd, plt):
     # ======================================================================
     # 5. Retrain a simple model on progressively older windows
     # ======================================================================
 
     from sklearn.linear_model import LinearRegression as _LinearRegression
 
-    # Use the model with the most data for the robustness experiment
-    _best_model = max(available_models, key=lambda m: len(model_predictions[m]))
-    _ref = model_predictions[_best_model].copy()
-    _ref["date"] = pd.to_datetime(_ref["date"])
-    _ref = _ref.sort_values(["basin_id", "date"]).reset_index(drop=True)
+    _ref = reference_flows.copy()
 
     # We will use a simple feature: day-of-year and lagged observed values
     _ref["doy"] = _ref["date"].dt.dayofyear
     _ref["doy_sin"] = np.sin(2 * np.pi * _ref["doy"] / 365.25)
     _ref["doy_cos"] = np.cos(2 * np.pi * _ref["doy"] / 365.25)
-    _ref["obs_lag1"] = _ref.groupby("basin_id")["observed"].shift(1)
-    _ref["obs_lag7"] = _ref.groupby("basin_id")["observed"].shift(7)
+    _observed = _ref.set_index(["basin_id", "date"])["observed"]
+    for _lag in (1, 7):
+        _lagged_dates = _ref["date"] - pd.Timedelta(days=_lag)
+        _keys = pd.MultiIndex.from_arrays([_ref["basin_id"], _lagged_dates], names=_observed.index.names)
+        _ref[f"obs_lag{_lag}"] = _observed.reindex(_keys).to_numpy()
     _ref = _ref.dropna(subset=["obs_lag1", "obs_lag7"])
 
     # Get the latest 1/4 of the data as fixed test set
@@ -518,7 +503,7 @@ def _(compute_all_metrics, model_predictions, np, pd, plt, available_models):
     robustness_rows = []
     for _label, t_start, t_end in _train_windows:
         _train = _ref[(_ref["date"] >= t_start) & (_ref["date"] < t_end)]
-        if len(_train) < 30:
+        if len(_train) < 30 or len(_test_data) < 30:
             continue
 
         X_tr = _train[_feature_cols].values
@@ -549,7 +534,7 @@ def _(compute_all_metrics, model_predictions, np, pd, plt, available_models):
         _ax4.plot(_x, robustness_df["kge"], "s-", label="KGE", markersize=8)
         _ax4.set_xlabel("Temporal Gap (years between training end and test start)")
         _ax4.set_ylabel("Metric Value")
-        _ax4.set_title("Performance Degradation vs Temporal Gap\n(Linear Regression Surrogate)")
+        _ax4.set_title("Performance vs Temporal Gap\n(Linear Regression Surrogate)")
         _ax4.legend()
         _ax4.axhline(0, color="gray", linestyle=":", alpha=0.5)
         plt.tight_layout()
@@ -569,29 +554,27 @@ def _(mo):
 
     ## 6. Comparing Model Robustness
 
-    Different model families degrade at different rates under distribution shift.
-    Physics-informed models often retain more skill because their inductive biases
-    encode relationships that remain valid even when statistics change.
-
-    We compare all available models on early vs late portions of the test set.
+    Compare early and late scores for the same basin–dates in every model. The
+    comparison uses one calendar cutoff and pools the matched daily pairs in
+    each period. The notebook starts with multi-gauge runs when at least two
+    such models can be compared.
     """)
     return
 
 
 @app.cell
-def _(available_models, compute_all_metrics, model_predictions, np, pd, plt, sns):
+def _(available_models, compute_all_metrics, matched_predictions, pd, plt, sns):
     # ======================================================================
     # 6. Early test vs late test comparison across models
     # ======================================================================
 
     shift_rows = []
+    if available_models:
+        _dates = matched_predictions[available_models[0]]["date"].drop_duplicates().sort_values()
+        _midpoint = _dates.iloc[len(_dates) // 2]
+        print(f"Shared early/late cutoff: {_midpoint:%Y-%m-%d} (first late test day)")
     for _mname in available_models:
-        _df = model_predictions[_mname].copy()
-        _test = _df[_df["split"] == "test"].copy()
-        if _test.empty:
-            continue
-        _test["date"] = pd.to_datetime(_test["date"])
-        _midpoint = _test["date"].median()
+        _test = matched_predictions[_mname]
 
         for period_label, mask in [
             ("Early test", _test["date"] < _midpoint),
@@ -605,13 +588,15 @@ def _(available_models, compute_all_metrics, model_predictions, np, pd, plt, sns
             shift_rows.append({
                 "model": _mname,
                 "period": period_label,
+                "basin_dates": len(_chunk),
                 "nse": _m["nse"],
                 "kge": _m["kge"],
             })
 
     shift_df = pd.DataFrame(shift_rows)
 
-    if not shift_df.empty and len(shift_df["model"].unique()) > 0:
+    if not shift_df.empty:
+        print(shift_df.round(4).to_string(index=False))
         _fig5, _axes5 = plt.subplots(1, 2, figsize=(14, 5))
 
         # NSE comparison
@@ -654,20 +639,19 @@ def _(mo):
     ## 7. Visualising Distribution Shift
 
     Another way to see non-stationarity is to compare the **distribution** of
-    observed flows in different time windows. If the training and test
-    distributions diverge, models will struggle.
+    observed flows in different time windows. Look for changes in the seasonal
+    cycle or the range of flows a trained model encounters.
     """)
     return
 
 
 @app.cell
-def _(available_models, model_predictions, np, pd, plt, sns):
+def _(reference_flows, np, plt, sns):
     # ======================================================================
     # 7. Distribution comparison: training vs test observed flows
     # ======================================================================
 
-    _ref_dist = model_predictions[available_models[0]].copy()
-    _ref_dist["date"] = pd.to_datetime(_ref_dist["date"])
+    _ref_dist = reference_flows.copy()
 
     _train_obs = _ref_dist[_ref_dist["split"] == "train"]["observed"].values
     _test_obs = _ref_dist[_ref_dist["split"] == "test"]["observed"].values
@@ -736,8 +720,7 @@ def _(mo):
 
     ## 8. Mitigation Strategies
 
-    Non-stationarity is not a death sentence for ML in hydrology. Several
-    strategies can improve robustness:
+    Several strategies can improve robustness under changing conditions.
 
     ### 8.1 Data Augmentation
 
@@ -763,23 +746,20 @@ def _(mo):
     - **Temporal ensembles**: Train multiple models on different time windows and
       average their predictions
     - **Model diversity**: Combine fundamentally different architectures (e.g.
-      XGBoost + LSTM + physics-informed model) so that failures are uncorrelated
+      XGBoost + LSTM + physics-informed model) and check if their errors differ
 
     ### 8.4 Physics Constraints as Regularisation
 
-    Physics-informed models are **the most promising** strategy against
-    non-stationarity because physical laws (mass balance, energy balance) hold
-    even when statistical patterns change:
+    Physical constraints can keep predictions consistent with the processes
+    represented by the model. Their effect on prediction skill depends on the
+    constraint, the catchment and the kind of shift.
 
     | Strategy | How it helps |
     |----------|-------------|
-    | **Mass-conserving architectures** (MC-LSTM) | Cannot violate water balance by construction |
+    | **Mass-conserving architectures** (MC-LSTM) | Conserve the water tracked by the model |
     | **Physics-based loss terms** | Penalise predictions that violate conservation laws |
-    | **Hybrid differentiable models** | Embed process equations that remain valid under change |
-    | **Constraining outputs** (e.g. Q >= 0, Q <= P) | Prevent physically impossible predictions |
-
-    > The key insight: **physics does not change with the climate; statistics do.**
-    > Models that encode physics are inherently more robust to distribution shift.
+    | **Hybrid differentiable models** | Embed explicit equations for processes such as storage and melt |
+    | **Constraining outputs** (e.g. nonnegative runoff) | Enforce bounds on predicted variables |
     """)
     return
 
@@ -861,38 +841,31 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 9. Which Models Are Most Robust?
+    ## 9. What can we conclude about robustness?
 
-    Based on the experiments above and published literature, here is the expected
-    robustness ranking:
+    Early versus late test scores describe these records and windows. A
+    difference can reflect event mix, sampling variability, gauge changes or a
+    changing rainfall–runoff relationship. To compare models under shift, match
+    their basin–dates, test several independent periods or extreme events,
+    and inspect characteristic errors alongside the summary scores.
 
-    | Rank | Model Type | Robustness | Why |
-    |------|-----------|------------|-----|
-    | 1 | **Physics-informed / Hybrid** | Highest | Physical laws hold under change |
-    | 2 | **Ensembles** | High | Diversity buffers individual failures |
-    | 3 | **LSTM with diverse training** | Moderate | Implicit memory helps, but still data-dependent |
-    | 4 | **Transformer / TFT** | Moderate | Attention can weight relevant patterns, but data-driven |
-    | 5 | **XGBoost** | Lower | No temporal memory, fully data-driven |
-    | 6 | **Simple regression** | Lowest | Strong stationarity assumption |
-
-    > **Key finding from Kratzert et al. (2019)**: Regional LSTM models trained on
-    > *many diverse basins* show better robustness than basin-specific models,
-    > because diversity in training data naturally includes a wider range of
-    > hydrological conditions.
+    Regional training can improve predictions across diverse catchments.
+    Physics constraints can enforce a modelled water budget. Whether either
+    approach improves performance under a particular future shift is an
+    empirical question. [Kratzert et al. (2019)](https://doi.org/10.5194/hess-23-5089-2019)
     """)
     return
 
 
 @app.cell
-def _(available_models, compute_all_metrics, model_predictions, np, pd, plt):
+def _(available_models, compute_all_metrics, matched_predictions, np, pd, plt):
     # ======================================================================
     # 9. Summary robustness table across all available models
     # ======================================================================
 
     summary_rows = []
     for _mname in available_models:
-        _df = model_predictions[_mname]
-        _test = _df[_df["split"] == "test"]
+        _test = matched_predictions[_mname]
         if _test.empty:
             continue
         _obs_arr = _test["observed"].values
@@ -907,9 +880,9 @@ def _(available_models, compute_all_metrics, model_predictions, np, pd, plt):
         for _yr in _test_copy["year"].unique():
             _yr_data = _test_copy[_test_copy["year"] == _yr]
             if len(_yr_data) > 30:
-                from src.metrics import nse as _nse_f
-                _yearly_nse.append(_nse_f(_yr_data["observed"].values,
-                                           _yr_data["predicted"].values))
+                _yearly_nse.append(compute_all_metrics(
+                    _yr_data["observed"].values, _yr_data["predicted"].values
+                )["nse"])
         _nse_std = np.std(_yearly_nse) if len(_yearly_nse) > 1 else np.nan
 
         summary_rows.append({
@@ -957,33 +930,14 @@ def _(mo):
 
     ### What We Learned
 
-    1. **Non-stationarity is real and pervasive** in hydrological data -- climate
-       change, land-use change, and regulation all shift flow regimes over time.
-
-    2. **Standard ML models assume stationarity** -- they learn to reproduce the
-       training distribution and degrade when that distribution shifts.
-
-    3. **The temporal gap matters** -- the further the training data is from the
-       prediction period, the worse performance becomes.
-
-    4. **Physics-informed models degrade least** because physical laws (mass
-       balance, energy balance) remain valid regardless of statistical shifts.
-
-    5. **Practical mitigation strategies** exist:
-       - Data augmentation to widen the training distribution
-       - Transfer learning from diverse regional datasets
-       - Ensemble methods to buffer individual model failures
-       - Physics constraints as the most principled approach
-
-    ### Implications for Practice
-
-    | Situation | Recommended Strategy |
-    |-----------|---------------------|
-    | Short historical record | Transfer learning from regional datasets |
-    | Clear climate trend | Physics-informed models + data augmentation |
-    | Operational forecasting | Ensembles with periodic retraining |
-    | Research / attribution | Physics-constrained hybrid models |
-    | Unknown future conditions | Conservative: physics-based model ensemble |
+    1. Climate, land use, operations and gauge changes can all affect the flow record.
+    2. Compare model skill on the same gauges and dates. Check which events and
+       flow regimes account for the change between periods.
+    3. Keep the test window fixed when comparing models fitted to older and more
+       recent data. Repeat the experiment across several windows before drawing
+       conclusions about how training age affects performance.
+    4. Test whether regional training, ensembles or physical constraints improve
+       skill for the specific shift and catchments you expect to encounter.
 
     > In Notebook 14 we will bring these robustness findings together with overall
     > performance metrics in the **Grand Model Comparison**.
@@ -996,7 +950,7 @@ def _(mo):
     - Kratzert, F., et al. (2019). "Toward improved predictions in ungauged basins."
       *Water Resources Research*.
     - Hoedt, P.-J., et al. (2021). "MC-LSTM: Mass-Conserving LSTM." *ICML 2021*.
-    - Frame, J., et al. (2024). "Hybrid physics-ML approaches for hydrology."
+    - [Frame et al. (2022), Deep learning rainfall–runoff predictions of extreme events](https://doi.org/10.5194/hess-26-3377-2022).
     - Nearing, G., et al. (2021). "What role does hydrological science play in the
       age of machine learning?" *Water Resources Research*.
     """)

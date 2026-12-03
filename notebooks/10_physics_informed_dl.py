@@ -84,7 +84,7 @@ def _():
     from torch.utils.data import DataLoader, TensorDataset
 
     # Project utilities
-    from src.training import get_device, PhysicsInformedLoss
+    from src.training import get_device
     from src.metrics import nse, rmse, pbias, water_balance_error, compute_all_metrics
     # Reproducibility
     SEED = 42
@@ -338,7 +338,7 @@ def _(np, synth_data, torch):
     def create_sequences(features, targets, precip, storage, seq_len):
         """Create input/output sequences for LSTM training."""
         X, y, p, s = [], [], [], []
-        for i in range(len(features) - seq_len):
+        for i in range(len(features) - seq_len + 1):
             X.append(features[i : i + seq_len])
             y.append(targets[i + seq_len - 1])
             # Keep raw precipitation for the sequence (for physics loss)
@@ -357,21 +357,27 @@ def _(np, synth_data, torch):
 
     # Split: first 2000 days for train, next 500 for val, rest for test
     # (adjust indices for sequence offset)
-    train_end = 2000 - SEQ_LEN
-    val_end = 2500 - SEQ_LEN
+    train_end = 2000 - (SEQ_LEN - 1)
+    val_end = 2500 - (SEQ_LEN - 1)
 
     X_train, y_train = X_all[:train_end], y_all[:train_end]
-    p_train, s_train = p_all[:train_end], s_all[:train_end]
+    s_train = s_all[:train_end]
 
     X_val, y_val = X_all[train_end:val_end], y_all[train_end:val_end]
-    p_val, s_val = p_all[train_end:val_end], s_all[train_end:val_end]
+    s_val = s_all[train_end:val_end]
 
     X_test, y_test = X_all[val_end:], y_all[val_end:]
-    p_test, s_test = p_all[val_end:], s_all[val_end:]
+    s_test = s_all[val_end:]
 
     # Also keep raw (un-normalized) targets for evaluation
     # Each y[i] corresponds to targets_raw[i + SEQ_LEN - 1]
     _raw_indices = np.arange(SEQ_LEN - 1, SEQ_LEN - 1 + len(y_all))
+    _available_water = storage_raw[_raw_indices - 1] + p_all[:, -1]
+    available_train = _available_water[:train_end]
+    available_test = _available_water[val_end:]
+    test_precipitation = p_all[val_end:, -1]
+    test_initial_storage = storage_raw[_raw_indices[val_end] - 1]
+    test_dates = synth_data.index[_raw_indices[val_end:]]
     y_train_raw = targets_raw[_raw_indices[:train_end]]
     y_val_raw = targets_raw[_raw_indices[train_end:val_end]]
     y_test_raw = targets_raw[_raw_indices[val_end:]]
@@ -401,9 +407,11 @@ def _(np, synth_data, torch):
         feat_mean,
         feat_std,
         feature_cols,
-        p_test,
-        p_train,
-        p_val,
+        available_test,
+        available_train,
+        test_dates,
+        test_initial_storage,
+        test_precipitation,
         precip_col,
         precip_raw,
         s_test,
@@ -434,54 +442,25 @@ def _(mo):
 
     ## Part 2: MC-LSTM -- Mass-Conserving LSTM (Hoedt et al., 2021)
 
-    The MC-LSTM is the flagship example of **hard physical constraints** in deep
-    learning for hydrology. The key insight is elegant:
+    [Hoedt et al. (2021)](https://proceedings.mlr.press/v139/hoedt21a.html)
+    distribute mass through a recurrent storage state. We use a simplified
+    version of that idea. A softmax apportions the day's raw precipitation
+    among compartments. A sigmoid releases a fraction of each compartment's
+    previous storage. Another softmax redistributes the remaining storage.
 
-    > *Redesign the LSTM so that the cell state IS the catchment water storage,
-    > and gate operations enforce that changes in storage equal inputs minus outputs.*
-
-    ### How a Standard LSTM Works (Recap)
-
-    In a standard LSTM, the cell state update is:
-
-    $$c_t = f_t \odot c_{t-1} + i_t \odot \tilde{c}_t$$
-
-    where $f_t$ is the forget gate, $i_t$ is the input gate, and $\tilde{c}_t$ is the
-    candidate update. This is flexible but has **no physical meaning** -- the cell state
-    can take any value.
-
-    ### How MC-LSTM Works
-
-    The MC-LSTM reinterprets the LSTM gates as physical fluxes:
-
-    $$c_t = c_{t-1} + i_t \odot P_t - o_t \odot c_{t-1}$$
-
-    Where:
-    - $c_t$ is the **water storage** at time $t$
-    - $i_t \in [0, 1]$ is the **input gate**: fraction of precipitation entering storage
-    - $o_t \in [0, 1]$ is the **output gate**: fraction of storage leaving as discharge
-    - $P_t$ is the precipitation input
-
-    **Mass conservation is guaranteed by construction**: the cell state changes
-    only by adding input ($i_t \cdot P_t$) and subtracting output ($o_t \cdot c_{t-1}$).
-    No water is created or destroyed.
-
-    ### Key Differences from Standard LSTM
-
-    | Component | Standard LSTM | MC-LSTM |
-    |-----------|--------------|---------|
-    | Cell state | Abstract learned vector | Physical water storage |
-    | Input gate | Controls candidate update | Controls precipitation entering storage |
-    | Forget gate | Controls what to forget | Replaced by output gate (water leaving) |
-    | Output gate | Controls hidden state | Controls discharge fraction |
-    | Mass balance | Not guaranteed | Guaranteed by design |
-    | Cell state range | Any real number | Non-negative (physical storage) |
+    Summed across compartments, the update is
+    $\sum S_t = \sum S_{t-1} + P_t - \sum F_t$, where $F_t$ is the released
+    water. One compartment's release represents other losses; the remainder
+    is predicted discharge. The model converts this discharge to the
+    training scale after computing the physical flux. Each sequence starts
+    with zero storage, so allow a warm-up period and examine how well the
+    learned storage tracks the known synthetic storage.
     """)
     return
 
 
 @app.cell
-def _(device, nn, torch):
+def _(device, feat_mean, feat_std, nn, target_mean, target_std, torch):
     class MCLSTMCell(nn.Module):
         """
         Mass-Conserving LSTM Cell (Hoedt et al., 2021).
@@ -492,8 +471,8 @@ def _(device, nn, torch):
         The input gate determines how much precipitation enters storage.
         The output gate determines how much storage leaves as discharge.
 
-        Both gates are in [0, 1] via sigmoid, ensuring non-negative fluxes
-        and that the storage update respects mass conservation.
+        The input fractions sum to one and the output fractions are in [0, 1].
+        Summing across compartments gives a nonnegative, conserved budget.
         """
 
         def __init__(self, input_size: int, hidden_size: int):
@@ -537,9 +516,8 @@ def _(device, nn, torch):
             # Concatenate inputs and previous hidden state
             combined = torch.cat([x_t, h_prev], dim=1)
 
-            # Input gate: fraction of precipitation entering each compartment
-            # Sigmoid ensures values in [0, 1]
-            i_t = torch.sigmoid(self.W_i(combined))
+            # Split the incoming precipitation across compartments.
+            i_t = torch.softmax(self.W_i(combined), dim=1)
 
             # Output gate: fraction of storage leaving each compartment
             o_t = torch.sigmoid(self.W_o(combined))
@@ -578,7 +556,7 @@ def _(device, nn, torch):
         Full MC-LSTM model for runoff prediction.
 
         Architecture:
-            Input features -> MCLSTMCell (unrolled over sequence) -> Linear -> Discharge
+            Input features -> MCLSTMCell -> sum of runoff fluxes -> normalised discharge
 
         The model takes a sequence of meteorological forcing data and predicts
         discharge at the last timestep. The cell state tracks catchment water
@@ -605,9 +583,10 @@ def _(device, nn, torch):
 
             self.cell = MCLSTMCell(input_size, hidden_size)
 
-            # Output head: map the hidden state (output fluxes) to a single
-            # discharge prediction
-            self.fc = nn.Linear(hidden_size, 1)
+            self.precip_mean = float(feat_mean[precip_index])
+            self.precip_std = float(feat_std[precip_index])
+            self.target_mean = target_mean
+            self.target_std = target_std
 
         def forward(self, x, return_states=False):
             """
@@ -632,19 +611,15 @@ def _(device, nn, torch):
             for t in range(seq_len):
                 x_t = x[:, t, :]
 
-                # Extract precipitation for mass-conserving update.
-                # We use the normalized input here -- the gates will learn to
-                # scale appropriately.  For a more physically rigorous version,
-                # you would pass raw (un-normalized) precipitation separately.
                 precip_t = x_t[:, self.precip_index : self.precip_index + 1]
-                # Ensure non-negative precipitation for the mass balance
-                precip_t = torch.relu(precip_t)
+                precip_t = (precip_t * self.precip_std + self.precip_mean).clamp_min(0)
 
                 h, c = self.cell(x_t, precip_t, h, c)
                 cell_states.append(c.unsqueeze(1))
 
-            # Predict discharge from the final hidden state
-            output = self.fc(h)
+            # Compartment zero releases water to the other-losses flux.
+            runoff = h[:, 1:].sum(dim=1, keepdim=True)
+            output = (torch.log1p(runoff) - self.target_mean) / self.target_std
 
             if return_states:
                 cell_states = torch.cat(cell_states, dim=1)
@@ -868,9 +843,8 @@ def _(X_test_t, device, mc_lstm, np, plt, s_test, torch):
     # Compare to actual (known) storage
     _actual_storage = s_test[: len(_mc_storage_final)]
 
-    # The MC-LSTM storage is in a different scale (it operates on normalized
-    # inputs), so we compare the SHAPE rather than absolute values.
-    # Compute correlation to see if the model tracks storage dynamics.
+    # The cell uses physical units, while the synthetic generator and the model
+    # may represent different effective stores. Compare their time variation.
     _corr = np.corrcoef(_actual_storage, _mc_storage_final)[0, 1]
 
     _fig, _axes = plt.subplots(2, 1, figsize=(14, 8))
@@ -905,9 +879,8 @@ def _(X_test_t, device, mc_lstm, np, plt, s_test, torch):
     plt.show()
 
     print(f"Pearson correlation between MC-LSTM cell state and actual storage: {_corr:.3f}")
-    print("\nThe MC-LSTM cell state tracks the dynamics of actual catchment storage,")
-    print("even though it was never explicitly trained to do so.")
-    print("This is the power of building physics INTO the architecture.")
+    print("Inspect agreement in timing and amplitude. The budget constraint leaves the")
+    print("model free to allocate water among its learned storage compartments.")
     return
 
 
@@ -924,24 +897,25 @@ def _(mo):
 
     ### The Physics-Informed Loss
 
-    We use the `PhysicsInformedLoss` from `src.training`:
+    For this synthetic catchment we know daily precipitation and storage at
+    the start of each day. They give an upper bound on daily runoff
+    $Q_t \le S_{t-1} + P_t$ when no other water enters the catchment.
+    Baseflow and melt can sustain runoff on a day with little or no rain.
 
-    $$\mathcal{L} = w_{MSE} \cdot \text{MSE}(Q_{obs}, Q_{pred}) + w_{phys} \cdot \text{WB}_{penalty}$$
-
-    Where the water balance penalty is:
-
-    $$\text{WB}_{penalty} = \text{mean}\left(\text{ReLU}\left(\sum Q_{pred} - \sum P\right)\right)^2$$
-
-    This penalizes predictions where **cumulative predicted discharge exceeds
-    cumulative precipitation**. The ReLU ensures we only penalize violations
-    (it is physically fine for discharge to be less than precipitation, since some
-    water stays in storage or evaporates).
+    In each training sample, invert the model's discharge transformation
+    and compute the excess above the bound and below zero in mm/day.
+    Divide by the training runoff standard deviation before squaring, then add a
+    weighted mean penalty to the prediction loss. Each sample carries its own
+    daily water budget, so shuffling the training batch preserves the constraint.
+    The synthetic storage acts as training supervision. Applying the exercise
+    to a real basin requires an appropriate storage estimate and a water-budget
+    boundary that accounts for other inputs such as transfers.
 
     ### Standard LSTM (baseline) vs Physics-Loss LSTM
 
     We train two standard LSTMs:
     1. **Baseline LSTM**: Trained with plain MSE loss
-    2. **Physics LSTM**: Trained with PhysicsInformedLoss (MSE + water balance penalty)
+    2. **Physics LSTM**: Trained with MSE plus the daily runoff-bound penalty
     """)
     return
 
@@ -996,9 +970,11 @@ def _(
     device,
     nn,
     np,
-    p_train,
-    p_val,
+    available_train,
+    target_mean,
+    target_std,
     torch,
+    y_train_raw,
     y_train_t,
     y_val_t,
 ):
@@ -1071,23 +1047,13 @@ def _(
     print(f"  [Baseline] Best val loss: {_best_val:.6f}")
 
     # --- Train physics-informed LSTM ---
-    # For the physics loss we need precipitation alongside the standard batches.
-    # We pack precipitation into the dataset as a third tensor.
-    print("\nTraining PHYSICS-INFORMED LSTM (MSE + water balance penalty)...")
+    print("\nTraining PHYSICS-INFORMED LSTM (MSE + daily runoff bounds)...")
 
-    _p_train_t = torch.tensor(p_train, dtype=torch.float32)
-    _p_val_t = torch.tensor(p_val, dtype=torch.float32)
-
-    # Physics-informed loss: higher physics_weight = stronger constraint
-    from src.training import PhysicsInformedLoss as PILoss
-    _physics_loss_fn = PILoss(mse_weight=1.0, physics_weight=0.1)
-
-    _train_ds_p = TensorDataset(X_train_t, y_train_t, _p_train_t)
-    _val_ds_p = TensorDataset(X_val_t, y_val_t, _p_val_t)
+    _available_t = torch.tensor(available_train, dtype=torch.float32)
+    _physical_scale = max(float(np.std(y_train_raw)), 1e-6)
+    _train_ds_p = TensorDataset(X_train_t, y_train_t, _available_t)
     _train_dl_p = DataLoader(_train_ds_p, batch_size=64, shuffle=True)
-    _val_dl_p = DataLoader(_val_ds_p, batch_size=64, shuffle=False)
 
-    from src.models import LSTMRunoffModel
     # Re-initialize physics LSTM to start fresh
     physics_lstm_model = StandardLSTM(input_size=3, hidden_size=64).to(device)
     _optimizer_p = torch.optim.Adam(physics_lstm_model.parameters(), lr=0.001)
@@ -1104,16 +1070,17 @@ def _(
         physics_lstm_model.train()
         _epoch_loss = 0.0
         _n = 0
-        for _X_b, _y_b, _p_b in _train_dl_p:
+        for _X_b, _y_b, _available in _train_dl_p:
             _X_b = _X_b.to(device)
             _y_b = _y_b.to(device)
-            _p_b = _p_b.to(device)
+            _available = _available.to(device)
             _optimizer_p.zero_grad()
             _pred = physics_lstm_model(_X_b).squeeze(-1)
-            # The physics loss uses cumulative sums of pred and precip over the
-            # batch dimension. We pass the mean precipitation per sequence.
-            _p_mean = _p_b.mean(dim=1)  # Average precip across the sequence
-            _loss = _physics_loss_fn(_pred, _y_b, precipitation=_p_mean)
+            _runoff = torch.expm1(_pred * target_std + target_mean)
+            _below_zero = torch.relu(-_runoff) / _physical_scale
+            _above_budget = torch.relu(_runoff - _available) / _physical_scale
+            _penalty = (_below_zero.square() + _above_budget.square()).mean()
+            _loss = _loss_fn(_pred, _y_b) + 0.1 * _penalty
             _loss.backward()
             torch.nn.utils.clip_grad_norm_(physics_lstm_model.parameters(), max_norm=1.0)
             _optimizer_p.step()
@@ -1126,7 +1093,7 @@ def _(
         _nv = 0
         _mse_only = nn.MSELoss()
         with torch.no_grad():
-            for _X_b, _y_b, _p_b in _val_dl_p:
+            for _X_b, _y_b in _val_dl:
                 _X_b, _y_b = _X_b.to(device), _y_b.to(device)
                 _pred = physics_lstm_model(_X_b).squeeze(-1)
                 # Validate with MSE only (physics penalty is training guidance)
@@ -1302,26 +1269,15 @@ def _(
         _s_std = 1.0
     _s_norm = (_s_log - _s_mean) / _s_std
 
-    # Create target sequences (aligned with input sequences)
-    _et_targets = []
-    _s_targets = []
-    for i in range(len(synth_data) - SEQ_LEN):
-        _et_targets.append(_et_norm[i + SEQ_LEN - 1])
-        _s_targets.append(_s_norm[i + SEQ_LEN - 1])
-    _et_targets = np.array(_et_targets, dtype=np.float32)
-    _s_targets = np.array(_s_targets, dtype=np.float32)
-
-    # Split
-    _train_end = 2000 - SEQ_LEN
-    _val_end = 2500 - SEQ_LEN
-
-    _et_train = torch.tensor(_et_targets[:_train_end])
-    _et_val = torch.tensor(_et_targets[_train_end:_val_end])
-    _et_test = _et_targets[_val_end:]
-
-    _s_train = torch.tensor(_s_targets[:_train_end])
-    _s_val = torch.tensor(_s_targets[_train_end:_val_end])
-    _s_test_norm = _s_targets[_val_end:]
+    # Align ET and storage with the discharge target at the end of each window.
+    _train_end = SEQ_LEN - 1 + len(y_train_t)
+    _val_end = _train_end + len(y_val_t)
+    _train_days = slice(SEQ_LEN - 1, _train_end)
+    _val_days = slice(_train_end, _val_end)
+    _et_train = torch.as_tensor(_et_norm[_train_days], dtype=torch.float32)
+    _et_val = torch.as_tensor(_et_norm[_val_days], dtype=torch.float32)
+    _s_train = torch.as_tensor(_s_norm[_train_days], dtype=torch.float32)
+    _s_val = torch.as_tensor(_s_norm[_val_days], dtype=torch.float32)
 
     # Train multi-task model
     print("Training MULTI-TASK LSTM (predicting Q + ET + Storage)...")
@@ -1438,7 +1394,7 @@ def _(mo):
     - **RMSE** -- absolute error magnitude
     - **PBIAS / Water Balance Error** -- volume bias
     - **Negative flow fraction** -- fraction of predictions that are negative (physically impossible)
-    - **Cumulative water balance violation** -- does cumulative Q exceed cumulative P?
+    - **Daily upper-bound violations** -- how often is runoff larger than the available water?
     """)
     return
 
@@ -1453,7 +1409,7 @@ def _(
     mc_lstm,
     multitask_lstm,
     np,
-    p_test,
+    available_test,
     pd,
     physics_lstm_model,
     predict_model,
@@ -1495,19 +1451,13 @@ def _(
         "MC-LSTM": mc_pred_raw,
     }
 
-    # Mean precipitation over test sequences (for water balance)
-    _p_test_mean = p_test[:len(bl_pred_raw)].mean(axis=1)
-
     for _name, _pred in model_preds.items():
         _pred_clipped = _pred[:len(obs_raw)]
         _metrics = compute_all_metrics(obs_raw, _pred_clipped)
 
         # Additional physics-specific metrics
         _neg_frac = (_pred_clipped < 0).mean() * 100
-        _cum_q = np.cumsum(np.maximum(_pred_clipped, 0))
-        _cum_p = np.cumsum(_p_test_mean[:len(_pred_clipped)])
-        # Max ratio of cumulative Q to cumulative P
-        _wb_violation = np.max(_cum_q / np.maximum(_cum_p, 1e-6))
+        _above_budget = (_pred_clipped > available_test[:len(_pred_clipped)]).mean() * 100
 
         results[_name] = {
             "NSE": _metrics["nse"],
@@ -1515,7 +1465,7 @@ def _(
             "PBIAS (%)": _metrics["pbias"],
             "WB Error (%)": _metrics["water_balance_error"],
             "Neg. Flow (%)": _neg_frac,
-            "Max cum(Q)/cum(P)": _wb_violation,
+            "Above Daily Budget (%)": _above_budget,
         }
 
     results_df = pd.DataFrame(results).T
@@ -1532,12 +1482,12 @@ def _(
     print("  - RMSE: lower is better")
     print("  - PBIAS: closer to 0 is better (positive = over-prediction)")
     print("  - Neg. Flow: should be 0% (negative flow is physically impossible)")
-    print("  - Max cum(Q)/cum(P): should be <= 1.0 (cannot discharge more than received)")
+    print("  - Above Daily Budget: should be 0% for this synthetic catchment")
     return bl_pred_raw, mc_pred_raw, model_preds, mt_pred_raw, obs_raw, ph_pred_raw, results_df
 
 
 @app.cell
-def _(model_preds, np, obs_raw, p_test, plt):
+def _(model_preds, np, obs_raw, plt, test_initial_storage, test_precipitation):
     # Hydrograph comparison
 
     _fig, _axes = plt.subplots(3, 1, figsize=(14, 14))
@@ -1581,10 +1531,9 @@ def _(model_preds, np, obs_raw, p_test, plt):
 
     # --- Panel 3: Cumulative water balance ---
     _ax3 = _axes[2]
-    _p_test_mean = p_test[:len(obs_raw)].mean(axis=1)
-    _cum_p = np.cumsum(_p_test_mean)
+    _water_budget = test_initial_storage + np.cumsum(test_precipitation[:len(obs_raw)])
 
-    _ax3.plot(_cum_p, label="Cumulative P", color="steelblue",
+    _ax3.plot(_water_budget, label="Initial storage + cumulative P", color="steelblue",
               linewidth=2.0, linestyle="-")
 
     for _idx, (_name, _pred) in enumerate(model_preds.items()):
@@ -1595,7 +1544,7 @@ def _(model_preds, np, obs_raw, p_test, plt):
 
     _ax3.set_xlabel("Time step")
     _ax3.set_ylabel("Cumulative (mm)")
-    _ax3.set_title("Cumulative Water Balance: Q Should Not Exceed P")
+    _ax3.set_title("Cumulative Runoff and Available Water")
     _ax3.legend(loc="upper left", fontsize=8)
     _ax3.grid(True, alpha=0.3)
 
@@ -1689,14 +1638,14 @@ def _(mo):
 
 
 @app.cell
-def _(Path, bl_pred_raw, mc_pred_raw, mt_pred_raw, np, obs_raw, pd, ph_pred_raw):
+def _(Path, bl_pred_raw, mc_pred_raw, mt_pred_raw, np, obs_raw, pd, ph_pred_raw, test_dates):
     # Save predictions in the standard format for the grand comparison notebook
 
     _output_dir = Path(__file__).parent.parent / "outputs" / "predictions"
     _output_dir.mkdir(parents=True, exist_ok=True)
 
     _n = len(obs_raw)
-    _dates = pd.date_range("2006-01-01", periods=_n, freq="D")
+    _dates = test_dates[:_n]
     _basin_ids = np.full(_n, "synthetic_01")
     _split = np.full(_n, "test")
 
@@ -1715,6 +1664,7 @@ def _(Path, bl_pred_raw, mc_pred_raw, mt_pred_raw, np, obs_raw, pd, ph_pred_raw)
             "predicted": _pred,
             "split": _split,
         })
+        _df.attrs.update(dataset="NB10 synthetic", lead_days=0)
         _filepath = _output_dir / f"{_name}.parquet"
         _df.to_parquet(_filepath, index=False)
         print(f"Saved: {_filepath}")
@@ -1765,17 +1715,15 @@ def _(mo):
        theoretical concern -- it happens in practice with negative flows, mass
        balance violations, and non-physical extrapolations.
 
-    2. **Physics constraints generally improve reliability** at minimal cost to
-       accuracy. In many cases, they actually *improve* accuracy because they
-       reduce the space of solutions the model needs to search.
+    2. **Physics constraints reduce the space of solutions.** Compare skill and
+       physical diagnostics on held-out data to see what changes.
 
     3. **Hard constraints (MC-LSTM) provide guarantees** but reduce flexibility.
        Soft constraints (physics loss) are easier to implement but only provide
        encouragement.
 
-    4. **The cell state of MC-LSTM has physical meaning.** This is a major
-       advantage for interpretability -- you can inspect the model's internal
-       "storage" and verify it makes physical sense.
+    4. **A conserved cell state is an inspectable store.** Compare it with a
+       storage estimate before giving a learned compartment a physical interpretation.
 
     5. **There is no free lunch.** The best approach depends on your specific
        requirements: accuracy vs reliability, data availability, and whether

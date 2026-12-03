@@ -606,8 +606,8 @@ def _(basin_timeseries, data_loader, example_bid, metrics, np, pd, plt, xgb):
         "verbosity": 0,                   # Suppress training output
     }
 
-    # Step 6: Train with early stopping on validation set
-    # evals_result stores the loss at each iteration so we can plot learning curves
+    # Keep the booster at the best validation round for prediction.
+    # Store the full evaluation history for the learning curves.
     evals_result_single = {}
     model_single = xgb.train(
         params_single,
@@ -615,7 +615,7 @@ def _(basin_timeseries, data_loader, example_bid, metrics, np, pd, plt, xgb):
         num_boost_round=500,              # Maximum number of trees
         evals=[(dtrain, "train"), (dval, "val")],
         evals_result=evals_result_single,
-        early_stopping_rounds=30,          # Stop if val loss does not improve for 30 rounds
+        callbacks=[xgb.callback.EarlyStopping(rounds=30, save_best=True)],
         verbose_eval=False,
     )
 
@@ -808,7 +808,7 @@ def _(mo):
 
     For XGBoost, the approach is straightforward:
     1. Concatenate the tabular features from all basins
-    2. Add **static catchment attributes** (area, elevation, land use, etc.) as
+    2. Add **static catchment attributes** (area, mean elevation, slope, and glacier area) as
        additional columns -- these help the model distinguish between basins
     3. Train a single model on all data together
 
@@ -837,9 +837,11 @@ def _(
     all_val_frames = []
     all_test_frames = []
 
-    # Identify which static attribute columns are numeric
-    _attr_cols = [c for c in basin_attributes.columns
-                  if basin_attributes[c].dtype in [np.float64, np.int64, float, int]]
+    # Use descriptors known independently of discharge in the test period.
+    _descriptors = basin_attributes.rename(
+        columns={"area_km2": "area", "elevation_mean": "elev_mean"}
+    ).reindex(columns=["area", "elev_mean", "slope_mean", "glac_area"])
+    _descriptors.index = _descriptors.index.astype(str)
 
     for _bid, _ts_df in basin_timeseries.items():
         # Create tabular features
@@ -848,10 +850,8 @@ def _(
         # Add basin_id column
         _features_df["basin_id"] = _bid
 
-        # Add static attributes as features (same value for every row of this basin)
-        if _bid in basin_attributes.index:
-            for _attr_col in _attr_cols:
-                _features_df[_attr_col] = basin_attributes.loc[_bid, _attr_col]
+        # Each date in a basin shares the same static descriptors.
+        _features_df = _features_df.join(_descriptors, on="basin_id")
 
         # Temporal split
         _splits = data_loader.temporal_split(_features_df)
@@ -889,7 +889,7 @@ def _(
     dates_test_reg = test_regional.index
 
     print(f"  Feature dimensions: {X_train_reg.shape[1]} features per sample")
-    print(f"    (includes {len(_attr_cols)} static catchment attributes)")
+    print(f"    (includes {len(_descriptors.columns)} static catchment attributes)")
 
     # Step 3: Create DMatrix and train
     dtrain_reg = xgb.DMatrix(
@@ -920,7 +920,7 @@ def _(
         num_boost_round=500,
         evals=[(dtrain_reg, "train"), (dval_reg, "val")],
         evals_result=evals_result_reg,
-        early_stopping_rounds=30,
+        callbacks=[xgb.callback.EarlyStopping(rounds=30, save_best=True)],
         verbose_eval=False,
     )
 
@@ -1022,7 +1022,7 @@ def _(basin_ids_test_reg, metrics, np, plt, y_pred_test_reg, y_test_reg):
     _axes[1].set_ylabel("KGE")
     _axes[1].set_title("Kling-Gupta Efficiency per Basin")
     _axes[1].axhline(y=0, color="gray", linestyle="--", alpha=0.5)
-    _axes[1].axhline(y=0.5, color="green", linestyle=":", alpha=0.3, label="KGE=0.5 (acceptable)")
+    _axes[1].axhline(y=0.5, color="green", linestyle=":", alpha=0.3, label="Illustrative KGE=0.5")
     _axes[1].set_xlabel("Basin ID")
     _axes[1].legend()
     _axes[1].grid(axis="y", alpha=0.3)
@@ -1034,7 +1034,7 @@ def _(basin_ids_test_reg, metrics, np, plt, y_pred_test_reg, y_test_reg):
     print("\nPerformance variation across basins is expected and important to report.")
     print("Green bars: good performance (NSE/KGE > 0.5)")
     print("Orange bars: moderate performance (0 < NSE/KGE < 0.5)")
-    print("Red bars: poor performance (NSE/KGE < 0)")
+    print("The colors illustrate score ranges. Choose a benchmark for each metric.")
     return
 
 
@@ -1100,7 +1100,7 @@ def _(RANDOM_SEED, dtrain_reg, dval_reg, np, plt, xgb, y_val_reg):
                 num_boost_round=500,
                 evals=[(dval_reg, "val")],
                 evals_result=_evals,
-                early_stopping_rounds=30,
+                callbacks=[xgb.callback.EarlyStopping(rounds=30, save_best=True)],
                 verbose_eval=False,
             )
 
@@ -1121,7 +1121,7 @@ def _(RANDOM_SEED, dtrain_reg, dval_reg, np, plt, xgb, y_val_reg):
     print(f"\nBest configuration:")
     print(f"  max_depth={best_params['max_depth']}, "
           f"learning_rate={best_params['learning_rate']}, "
-          f"n_estimators={best_params['best_iteration']}")
+          f"boosting rounds={best_params['best_iteration'] + 1}")
     print(f"  Validation RMSE: {best_params['val_rmse']:.4f}")
 
     # Visualize tuning results as heatmap
@@ -1190,7 +1190,7 @@ def _(
         num_boost_round=500,
         evals=[(dtrain_reg, "train"), (dval_reg, "val")],
         evals_result=_evals_best,
-        early_stopping_rounds=30,
+        callbacks=[xgb.callback.EarlyStopping(rounds=30, save_best=True)],
         verbose_eval=False,
     )
 
@@ -1385,6 +1385,7 @@ def _(mo):
 
 @app.cell
 def _(
+    USE_SYNTHETIC,
     basin_ids_test_reg,
     data_loader,
     dates_test_reg,
@@ -1402,6 +1403,7 @@ def _(
     # =========================================================================
 
     _output_dir = project_root / "outputs" / "predictions"
+    _dataset = "NB05 synthetic" if USE_SYNTHETIC else "CAMELS-CH v0.9"
 
     # --- Save single-basin predictions ---
     _n_single = len(y_test_single)
@@ -1413,6 +1415,8 @@ def _(
         split=np.array(["test"] * _n_single),
         model_name="xgboost_single",
         output_dir=_output_dir,
+        dataset=_dataset,
+        lead_days=0,
     )
 
     # --- Save regional model predictions ---
@@ -1425,6 +1429,8 @@ def _(
         split=np.array(["test"] * _n_reg),
         model_name="xgboost_regional",
         output_dir=_output_dir,
+        dataset=_dataset,
+        lead_days=0,
     )
 
     print(f"\nPredictions saved:")
@@ -1502,7 +1508,7 @@ def _(metrics_best, metrics_test_s, mo):
       *KDD 2016*.
     - **SHAP**: Lundberg, S. M. & Lee, S.-I. (2017). "A Unified Approach to Interpreting Model
       Predictions." *NeurIPS 2017*.
-    - **XGBoost in hydrology**: Tyralis, H., Papacharalampous, G., & Langousis, A. (2019).
+    - **Related tree methods in hydrology**: Tyralis, H., Papacharalampous, G., & Langousis, A. (2019).
       "A Brief Review of Random Forests for Water Scientists and Practitioners and Their Recent
       History in Water Resources." *Water*.
     - **CAMELS-CH**: Hoege, M., et al. (2023). "CAMELS-CH: hydro-meteorological time series

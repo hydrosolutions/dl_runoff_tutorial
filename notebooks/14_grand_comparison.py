@@ -15,20 +15,16 @@ def _(mo):
     mo.md(r"""
     # Notebook 14: Grand Model Comparison
 
-    This is the **synthesis notebook** of the tutorial. We bring together every
-    model trained in the preceding notebooks and compare them rigorously on the
-    same test data using hydrological metrics, statistical significance tests,
-    and a range of diagnostic visualisations.
-
-    > **Dynamic loading**: This notebook automatically discovers whatever prediction
-    > files exist in `outputs/predictions/`. It works with a single model or with
-    > all ten -- the analysis adapts accordingly.
+    Compare saved predictions for a dataset and verification lead on shared
+    test dates. Use the metrics and hydrographs to find where a model changes
+    performance across catchments and flow regimes. A synthetic demonstration
+    is available before you train any models.
 
     ## Learning Objectives
 
     After completing this notebook, you will:
 
-    1. **See every model side-by-side** across multiple evaluation metrics
+    1. **Compare eligible models** across hydrological metrics
     2. **Assess statistical significance** of performance differences
     3. **Understand regime-dependent behaviour** (high, mid, low flows)
     4. **Build a decision framework** for choosing the right model
@@ -68,8 +64,7 @@ def _():
     from src.evaluation import (
         evaluate_model,
         compare_models,
-        bootstrap_confidence_intervals,
-        wilcoxon_test,
+        paired_nse_block_bootstrap,
         best_model_per_basin,
     )
     from src.visualization import (
@@ -99,7 +94,7 @@ def _():
         PREDICTIONS_DIR,
         PROJECT_ROOT,
         Path,
-        bootstrap_confidence_intervals,
+        paired_nse_block_bootstrap,
         compare_models,
         compute_all_metrics,
         evaluate_model,
@@ -123,103 +118,83 @@ def _():
         sns,
         stats,
         sys,
-        wilcoxon_test,
     )
 
 
 @app.cell
-def _(PREDICTIONS_DIR, np, pd, Path):
-    # ======================================================================
-    # Dynamic model loading with synthetic fallback
-    # ======================================================================
+def _(PREDICTIONS_DIR, np, pd):
+    from src.data_loader import load_predictions as _load_predictions
+    from src.evaluation import align_test_predictions as _align_test_predictions
 
-    def _load_all_predictions():
-        """Load real predictions or generate synthetic data for demonstration."""
-        model_preds = {}
+    cohorts = {}
+    for _path in sorted(PREDICTIONS_DIR.glob("*.parquet")):
+        try:
+            _frame = _load_predictions(_path.stem, PREDICTIONS_DIR)
+            _dataset = _frame.attrs.get("dataset")
+            _lead = _frame.attrs.get("lead_days")
+            if not isinstance(_dataset, str) or not _dataset or type(_lead) is not int or _lead < 0:
+                print(f"Skipping {_path.name}: rerun its notebook to record dataset and lead.")
+                continue
+            _valid = _align_test_predictions({_path.stem: _frame})
+            if not _valid or len(_valid[_path.stem]) < 30:
+                print(f"Skipping {_path.name}: fewer than 30 usable test basin–dates.")
+                continue
+            _label = f"{_dataset} · {_lead} day lead"
+            cohorts.setdefault(_label, {}).update(_valid)
+        except (OSError, ValueError) as _error:
+            print(f"Skipping {_path.name}: {_error}")
 
-        if PREDICTIONS_DIR.exists():
-            parquet_files = sorted(PREDICTIONS_DIR.glob("*.parquet"))
-            for fpath in parquet_files:
-                try:
-                    df = pd.read_parquet(fpath)
-                    required = {"basin_id", "date", "observed", "predicted", "split"}
-                    if required.issubset(df.columns):
-                        model_preds[fpath.stem] = df
-                except Exception:
-                    pass
-
-        if model_preds:
-            print(f"Loaded {len(model_preds)} model(s) from disk: "
-                  f"{sorted(model_preds.keys())}")
-            return model_preds, False
-
-        # -- Synthetic fallback ------------------------------------------------
-        print("No saved predictions found -- generating synthetic data for demonstration.")
-        rng = np.random.RandomState(42)
-        n_days = 365 * 15  # 15 years
-        dates = pd.date_range("2000-01-01", periods=n_days, freq="D")
-        basins = [f"basin_{i:03d}" for i in range(8)]
-
-        # Each synthetic model has different strengths/weaknesses
-        model_configs = {
-            "xgboost": {"noise": 1.8, "peak_bias": -0.15, "low_bias": 0.10, "params": 150},
-            "lstm": {"noise": 1.0, "peak_bias": -0.08, "low_bias": 0.05, "params": 50000},
-            "tft": {"noise": 0.95, "peak_bias": -0.05, "low_bias": 0.04, "params": 500000},
-            "physics_lstm": {"noise": 1.1, "peak_bias": -0.03, "low_bias": 0.02, "params": 55000},
-        }
-
-        for mname, cfg in model_configs.items():
-            rows = []
-            for bid in basins:
-                t = np.arange(n_days)
-                seasonal = 3.0 + 2.5 * np.sin(2 * np.pi * t / 365.25 - np.pi / 4)
-                events = rng.exponential(0.5, n_days) * (rng.random(n_days) > 0.85)
-                obs = seasonal + events + rng.normal(0, 0.6, n_days)
-                obs = np.maximum(obs, 0.0)
-
-                pred = obs.copy()
-                pred += rng.normal(0, cfg["noise"], n_days)
-                # Peak bias: under/over-predict high flows
-                high_mask = obs > np.percentile(obs, 90)
-                pred[high_mask] += cfg["peak_bias"] * obs[high_mask]
-                # Low-flow bias
-                low_mask = obs < np.percentile(obs, 10)
-                pred[low_mask] += cfg["low_bias"]
-                pred = np.maximum(pred, 0.0)
-
-                splits = np.full(n_days, "test", dtype=object)
-                splits[dates < "2008-01-01"] = "train"
-                splits[(dates >= "2008-01-01") & (dates < "2012-01-01")] = "val"
-
-                for i in range(n_days):
-                    rows.append({
-                        "basin_id": bid,
-                        "date": dates[i],
-                        "observed": obs[i],
-                        "predicted": pred[i],
-                        "split": splits[i],
-                    })
-            model_preds[mname] = pd.DataFrame(rows)
-
-        return model_preds, True
-
-    all_predictions, USING_SYNTHETIC = _load_all_predictions()
-    MODEL_NAMES = sorted(all_predictions.keys())
-    N_MODELS = len(MODEL_NAMES)
-    print(f"\nModels available ({N_MODELS}): {MODEL_NAMES}")
-    print(f"Synthetic data: {USING_SYNTHETIC}")
-    return MODEL_NAMES, N_MODELS, USING_SYNTHETIC, all_predictions
-
-
-@app.cell(hide_code=True)
-def _(mo, USING_SYNTHETIC, N_MODELS):
-    _status = (
-        f"> Running with **{N_MODELS} model(s)** using "
-        + ("**synthetic data** (for demonstration)." if USING_SYNTHETIC
-           else "**real predictions** from earlier notebooks.")
+    # Use exactly the same generated observations for every demo model.
+    _rng = np.random.default_rng(42)
+    _dates = pd.date_range("2000-01-01", "2014-12-31")
+    _index = pd.MultiIndex.from_product(
+        [[f"demo_{i:02d}" for i in range(8)], _dates], names=["basin_id", "date"]
     )
+    _demo = _index.to_frame(index=False)
+    _season = 3.0 + 2.5 * np.sin(2 * np.pi * _demo["date"].dt.dayofyear / 365.25)
+    _demo["observed"] = np.maximum(
+        _season + _rng.exponential(0.7, len(_demo)) + _rng.normal(0, 0.6, len(_demo)), 0
+    )
+    _demo["split"] = np.where(_demo["date"] < "2010-01-01", "train", "test")
+    _demo.loc[_demo["date"].between("2010-01-01", "2011-12-31"), "split"] = "val"
+    cohorts["Synthetic demonstration · 0 day lead"] = {
+        f"demo_model_{i}": _demo.assign(
+            predicted=np.maximum(_demo["observed"] + _rng.normal(0, noise, len(_demo)), 0)
+        )
+        for i, noise in enumerate((0.6, 0.9, 1.3), start=1)
+    }
+    return (cohorts,)
+
+
+@app.cell
+def _(cohorts, mo):
+    _options = sorted(cohorts)
+    cohort_choice = mo.ui.dropdown(_options, value=_options[0], label="Dataset and lead")
+    cohort_choice
+    return (cohort_choice,)
+
+
+@app.cell
+def _(cohort_choice, cohorts, mo):
+    from src.evaluation import select_aligned_predictions as _select_aligned_predictions
+
+    _name = cohort_choice.value
+    _models = cohorts[_name]
+    _core = ["hbv_light", "xgboost_regional", "lstm_regional", "xgboost_single", "lstm_single"]
+    _order = [name for name in _core if name in _models] + sorted(_models.keys() - set(_core))
+    all_predictions = _select_aligned_predictions({name: _models[name] for name in _order})
+    _excluded = sorted(_models.keys() - all_predictions.keys())
+    MODEL_NAMES = sorted(all_predictions)
+    N_MODELS = len(MODEL_NAMES)
+    _support = next(iter(all_predictions.values()))
+    _status = (
+        f"**{_name}**. {N_MODELS} model(s) on {_support['basin_id'].nunique()} "
+        f"shared basins and {len(_support):,} shared test basin–dates."
+    )
+    if _excluded:
+        _status += " Fewer than 30 shared test basin–dates for: " + ", ".join(_excluded) + "."
     mo.md(_status)
-    return
+    return MODEL_NAMES, N_MODELS, all_predictions
 
 
 @app.cell(hide_code=True)
@@ -229,8 +204,12 @@ def _(mo):
 
     ## 2. Comprehensive Metrics Table
 
-    We compute a full battery of hydrological metrics for every model on the
-    **test split**.
+    Each score uses the same test basin–dates and observed values for the selected
+    dataset and lead. Lead 0 describes same-day prediction using historical
+    forcing. Legacy files without that provenance can be refreshed by rerunning
+    their notebooks. The generated demo illustrates metrics with artificial
+    prediction errors. The table gives the core baselines first priority when
+    finding shared dates; the message above reports omitted models.
     """)
     return
 
@@ -293,117 +272,31 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 3. Statistical Significance Testing
+    ## 3. Uncertainty in a paired comparison
 
-    Good performance differences could be due to chance. We use:
-
-    1. **Bootstrap confidence intervals** for each model's NSE and KGE
-    2. **Wilcoxon signed-rank tests** between all model pairs on per-basin NSE
+    As in Notebook 07, we use the same test dates for both models and resample
+    consecutive dates together. This 30-day block interval describes the mean
+    per-basin NSE difference across time for the matched gauges. Use Notebook
+    07 to check sensitivity to block length.
     """)
     return
 
 
 @app.cell
-def _(
-    MODEL_NAMES,
-    N_MODELS,
-    all_predictions,
-    bootstrap_confidence_intervals,
-    np,
-    pd,
-    plt,
-    per_basin_metrics,
-    sns,
-    wilcoxon_test,
-):
-    # ======================================================================
-    # 3a. Bootstrap confidence intervals
-    # ======================================================================
+def _(MODEL_NAMES, all_predictions, mo, paired_nse_block_bootstrap):
+    mo.stop(len(MODEL_NAMES) < 2, mo.md("This cohort needs two models for a paired interval."))
 
-    ci_rows = []
-    for _mname in MODEL_NAMES:
-        _test = all_predictions[_mname]
-        _test = _test[_test["split"] == "test"]
-        if _test.empty:
-            continue
-        ci = bootstrap_confidence_intervals(
-            _test["observed"].values,
-            _test["predicted"].values,
-            n_bootstrap=500,
-            ci=0.95,
-        )
-        ci_rows.append({
-            "Model": _mname,
-            "NSE": f"{ci['nse_mean']:.3f} [{ci['nse_lower']:.3f}, {ci['nse_upper']:.3f}]",
-            "KGE": f"{ci['kge_mean']:.3f} [{ci['kge_lower']:.3f}, {ci['kge_upper']:.3f}]",
-        })
-
-    ci_table = pd.DataFrame(ci_rows)
-    print("Bootstrap 95% Confidence Intervals:")
-    print(ci_table.to_string(index=False))
-
-    # ======================================================================
-    # 3b. Pairwise Wilcoxon tests on per-basin NSE
-    # ======================================================================
-
-    if N_MODELS >= 2 and len(per_basin_metrics) >= 2:
-        # Build a matrix: basin x model NSE
-        _all_basin_nse = {}
-        for _mname, _bdf in per_basin_metrics.items():
-            _all_basin_nse[_mname] = _bdf.set_index("basin_id")["nse"]
-        _nse_matrix = pd.DataFrame(_all_basin_nse).dropna(thresh=2)
-
-        if len(_nse_matrix) >= 3:
-            # Pairwise Wilcoxon p-value matrix
-            _models_for_test = list(_nse_matrix.columns)
-            _n = len(_models_for_test)
-            p_value_matrix = pd.DataFrame(
-                np.ones((_n, _n)),
-                index=_models_for_test,
-                columns=_models_for_test,
-            )
-
-            for i in range(_n):
-                for j in range(i + 1, _n):
-                    try:
-                        # Only compare on basins where both models have values
-                        _pair = _nse_matrix[[_models_for_test[i],
-                                             _models_for_test[j]]].dropna()
-                        if len(_pair) >= 3:
-                            result = wilcoxon_test(
-                                _pair.iloc[:, 0].values,
-                                _pair.iloc[:, 1].values,
-                            )
-                            p_value_matrix.iloc[i, j] = result["p_value"]
-                            p_value_matrix.iloc[j, i] = result["p_value"]
-                    except ValueError:
-                        pass  # Insufficient non-tied pairs
-
-            _fig_pval, _ax_pval = plt.subplots(figsize=(8, 6))
-            _mask = np.triu(np.ones_like(p_value_matrix, dtype=bool), k=0)
-            sns.heatmap(
-                p_value_matrix,
-                annot=True,
-                fmt=".4f",
-                mask=_mask,
-                cmap="RdYlGn_r",
-                vmin=0,
-                vmax=0.1,
-                ax=_ax_pval,
-                linewidths=0.5,
-            )
-            _ax_pval.set_title("Pairwise Wilcoxon p-values (per-basin NSE)\n"
-                              "Green = not significant, Red = significant difference")
-            plt.tight_layout()
-            plt.show()
-
-            print("\nInterpretation: p < 0.05 means the two models produce")
-            print("statistically different per-basin NSE distributions.")
-        else:
-            print("Too few basins for Wilcoxon tests.")
+    _regional_pair = ("xgboost_regional", "lstm_regional")
+    _baseline, _candidate = _regional_pair if set(_regional_pair) <= set(MODEL_NAMES) else MODEL_NAMES[:2]
+    try:
+        _ci = paired_nse_block_bootstrap(all_predictions[_baseline], all_predictions[_candidate])
+    except ValueError as _error:
+        print(_error)
     else:
-        print("Need at least 2 models with per-basin metrics for significance testing.")
-    return (ci_table,)
+        print(f"{_candidate} minus {_baseline}, mean per-basin NSE gain: {_ci['gain']:+.4f}")
+        print(f"95% interval: [{_ci['lower']:+.4f}, {_ci['upper']:+.4f}]")
+        print(f"{_ci['basins']} shared gauges and {_ci['days']:,} days in complete 30-day blocks")
+    return
 
 
 @app.cell(hide_code=True)
@@ -859,7 +752,8 @@ def _(mo):
 
     ## 9. Summary Table
 
-    A concise overview of every model evaluated in this tutorial.
+    Ranks summarise the current dataset, lead and shared test dates. The
+    average gives NSE, KGE, RMSE and absolute volume bias equal weight.
     """)
     return
 
@@ -875,30 +769,28 @@ def _(MODEL_NAMES, metrics_table, pd):
 
     if _available_summary:
         summary_final = metrics_table[_available_summary].copy()
-        summary_final = summary_final.round(4)
-
         # Add ranking columns
         for col in _available_summary:
             if col in ("nse", "kge"):
-                summary_final[f"{col}_rank"] = summary_final[col].rank(ascending=False).astype(int)
+                summary_final[f"{col}_rank"] = summary_final[col].rank(ascending=False)
             elif col in ("rmse",):
-                summary_final[f"{col}_rank"] = summary_final[col].rank(ascending=True).astype(int)
+                summary_final[f"{col}_rank"] = summary_final[col].rank(ascending=True)
             elif col == "pbias":
-                summary_final[f"{col}_rank"] = summary_final[col].abs().rank(ascending=True).astype(int)
+                summary_final[f"{col}_rank"] = summary_final[col].abs().rank(ascending=True)
 
         print("=" * 80)
         print("FINAL MODEL RANKINGS")
         print("=" * 80)
-        print(summary_final.to_string())
+        print(summary_final.round(4).to_string())
         print()
 
         # Overall ranking (average of ranks)
         _rank_cols = [c for c in summary_final.columns if c.endswith("_rank")]
         if _rank_cols:
-            summary_final["avg_rank"] = summary_final[_rank_cols].mean(axis=1)
-            _best = summary_final["avg_rank"].idxmin()
-            print(f"Best overall model (lowest average rank): {_best}")
-            print(f"Average ranks:\n{summary_final['avg_rank'].sort_values().to_string()}")
+            summary_final["avg_rank"] = summary_final[_rank_cols].mean(axis=1, skipna=False)
+            _average_ranks = summary_final["avg_rank"].dropna().sort_values()
+            if not _average_ranks.empty:
+                print(f"Average ranks on these shared test dates:\n{_average_ranks.to_string()}")
     else:
         print("No metrics available for summary.")
     return (summary_final,)
@@ -911,39 +803,15 @@ def _(mo):
 
     ## 10. Key Findings and Conclusions
 
-    ### Performance Highlights
+    Use the NSE and KGE table alongside the hydrographs and flow-duration curves.
+    A score on the shared test support only describes the selected dataset,
+    period and lead. Shorter windows can give a different picture, especially
+    when they contain a different mix of events.
 
-    1. **LSTM models** generally achieve the best NSE and KGE on test data when
-       sufficient training data is available.
-
-    2. **XGBoost** is a remarkably strong baseline that often comes close to DL
-       models, especially on smaller datasets. Never skip the baseline!
-
-    3. **Physics-informed models** may sacrifice a small amount of peak accuracy
-       but gain significantly in:
-       - Water balance consistency
-       - Robustness under distribution shift
-       - Interpretability of learned representations
-
-    4. **Transformer-based models** (TFT) offer competitive performance with
-       built-in interpretability via attention weights, but require more data and
-       compute.
-
-    ### What We Did Not Cover (Limitations)
-
-    - **Multi-basin regional modelling**: Training one model on hundreds of basins
-      (see NeuralHydrology library for production implementations)
-    - **Uncertainty quantification**: Probabilistic predictions and prediction
-      intervals
-    - **Real-time operational deployment**: Continuous data feeds and model updating
-    - **Very long sequences**: Full water-year memory vs sliding windows
-
-    ### The Bottom Line
-
-    > There is no single "best" model. The right choice depends on your data
-    > availability, computational resources, interpretability requirements, and
-    > how much you trust the stationarity of your system. **Always start with a
-    > strong baseline (XGBoost) and justify the added complexity of DL.**
+    Start with an appropriate benchmark for the task. HBV or XGBoost provides a
+    useful comparison for same-day simulation. Use issue-time persistence for
+    the day-ahead exercise in Notebook 16. Inspect peak timing, low flows and
+    volume bias before choosing a model for a local application.
 
     ---
 
@@ -956,7 +824,7 @@ def _(mo):
     - Lim, B., et al. (2021). "Temporal Fusion Transformers for interpretable
       multi-horizon time series forecasting." *International Journal of Forecasting*.
     - Hoedt, P.-J., et al. (2021). "MC-LSTM: Mass-Conserving LSTM." *ICML 2021*.
-    - Frame, J., et al. (2024). "Hybrid physics-ML approaches for hydrology."
+    - [Frame et al. (2022), Deep learning rainfall–runoff predictions of extreme events](https://doi.org/10.5194/hess-26-3377-2022).
     """)
     return
 

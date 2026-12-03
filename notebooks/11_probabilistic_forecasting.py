@@ -78,14 +78,13 @@ def _():
         DEFAULT_FORCING_VARS,
         DEFAULT_SEQ_LENGTH,
         DEFAULT_TARGET,
-        DEFAULT_TRAIN_END,
-        DEFAULT_VAL_END,
         Normalizer,
         RunoffSequenceDataset,
         create_sequences,
         load_predictions,
         list_available_predictions,
         save_predictions,
+        temporal_split,
     )
     from src.metrics import compute_all_metrics
     from src.training import (
@@ -111,8 +110,6 @@ def _():
         DEFAULT_FORCING_VARS,
         DEFAULT_SEQ_LENGTH,
         DEFAULT_TARGET,
-        DEFAULT_TRAIN_END,
-        DEFAULT_VAL_END,
         NSELoss,
         Normalizer,
         Path,
@@ -129,6 +126,7 @@ def _():
         pd,
         plt,
         save_predictions,
+        temporal_split,
         torch,
     )
 
@@ -190,13 +188,12 @@ def _(
     DEFAULT_FORCING_VARS,
     DEFAULT_SEQ_LENGTH,
     DEFAULT_TARGET,
-    DEFAULT_TRAIN_END,
-    DEFAULT_VAL_END,
     Normalizer,
     Path,
     create_sequences,
     np,
     pd,
+    temporal_split,
 ):
     # ── Configuration ─────────────────────────────────────────────────────
     _project_root = Path(__file__).parent.parent
@@ -262,6 +259,7 @@ def _(
     # ── Per-basin: normalise, create sequences, split ─────────────────────
     X_train_list, y_train_list = [], []
     X_val_list, y_val_list = [], []
+    normalization_train, normalization_val = [], []
     X_test_list, y_test_list = [], []
     dates_test_list = []
     basin_ids_test = []
@@ -273,11 +271,10 @@ def _(
             continue
 
         # Temporal split
-        _df_tr = _df.loc[:DEFAULT_TRAIN_END].copy()
-        _df_va = _df.loc[DEFAULT_TRAIN_END:DEFAULT_VAL_END].iloc[1:].copy()
-        _df_te = _df.loc[DEFAULT_VAL_END:].iloc[1:].copy()
+        _splits = temporal_split(_df)
+        _df_tr, _df_va, _df_te = (_splits[part].copy() for part in ("train", "val", "test"))
 
-        if len(_df_tr) < SEQ_LEN + 10 or len(_df_va) < SEQ_LEN + 1:
+        if len(_df_tr) < SEQ_LEN + 10 or len(_df_va) < SEQ_LEN:
             continue
 
         # Normalise (fit on train only)
@@ -289,15 +286,11 @@ def _(
             _part[_avail_cols] = _fnorm.transform(_part[_avail_cols].values)
             _part[DEFAULT_TARGET] = _tnorm.transform(_part[[DEFAULT_TARGET]].values).ravel()
 
-        _df_tr = _df_tr.dropna()
-        _df_va = _df_va.dropna()
-        _df_te = _df_te.dropna()
-
-        for _part, _xl, _yl in [
-            (_df_tr, X_train_list, y_train_list),
-            (_df_va, X_val_list, y_val_list),
+        for _part, _xl, _yl, _stats in [
+            (_df_tr, X_train_list, y_train_list, normalization_train),
+            (_df_va, X_val_list, y_val_list, normalization_val),
         ]:
-            if len(_part) < SEQ_LEN + 1:
+            if len(_part) < SEQ_LEN:
                 continue
             _X, _y, _ = create_sequences(
                 _part, forcing_vars=_avail_cols, target_var=DEFAULT_TARGET,
@@ -305,9 +298,10 @@ def _(
             )
             _xl.append(_X)
             _yl.append(_y)
+            _stats.append(np.tile([_tnorm.mean_.item(), _tnorm.std_.item()], (len(_y), 1)))
 
         # Test set: keep basin labels and dates for evaluation
-        if len(_df_te) >= SEQ_LEN + 1:
+        if len(_df_te) >= SEQ_LEN:
             _X, _y, _d = create_sequences(
                 _df_te, forcing_vars=_avail_cols, target_var=DEFAULT_TARGET,
                 seq_length=SEQ_LEN, stride=1,
@@ -322,6 +316,8 @@ def _(
     y_train = np.concatenate(y_train_list)
     X_val = np.concatenate(X_val_list)
     y_val = np.concatenate(y_val_list)
+    target_stats_train = np.concatenate(normalization_train)
+    target_stats_val = np.concatenate(normalization_val)
     X_test = np.concatenate(X_test_list)
     y_test = np.concatenate(y_test_list)
 
@@ -341,6 +337,8 @@ def _(
         basin_ids_test,
         dates_test_list,
         target_normalizers_prob,
+        target_stats_train,
+        target_stats_val,
         y_test,
         y_train,
         y_val,
@@ -465,8 +463,8 @@ def _(mo):
     ## 4. Multi-Objective Loss: NSE + log-NSE
 
     Standard MSE is dominated by high-flow errors because errors are squared.
-    A 10 m³/s error on a 100 m³/s flood contributes 100× more to the loss
-    than a 1 m³/s error on a 0.5 m³/s baseflow -- even though the relative
+    A 10 mm/day error on a 100 mm/day flood contributes 100× more to the loss
+    than a 1 mm/day error on a 0.5 mm/day baseflow -- even though the relative
     error on the baseflow prediction is far worse.
 
     The **NSE + log-NSE loss** addresses this:
@@ -479,15 +477,11 @@ def _(mo):
     | **log-NSE** | Performance in log-space (gives equal weight to low & high flows) |
     | **alpha** | Controls the trade-off (0.5 = equal weight) |
 
-    This is the approach recommended by Kratzert et al. and implemented in
-    the NeuralHydrology framework.
-
-    > **Important:** This loss operates on **original (un-normalised) discharge
-    > units**.  Since our model predicts in normalised space, we use it here on
-    > the normalised values where it still provides a meaningful relative weighting
-    > between the NSE and log-NSE objectives.  For a production setup, you would
-    > inverse-transform before computing the loss, or normalise with log-transform
-    > only (as we already do with `log_zscore`).
+    The model predicts a basin-normalised value. Before computing either
+    efficiency term, reverse the training-only transformation for the basin
+    attached to each sample. Compute NSE in mm/day and log-NSE after applying
+    the log transform to physical runoff. This preserves the differences between
+    low-flow values that would otherwise be clipped after z-scoring.
     """)
     return
 
@@ -500,24 +494,52 @@ def _(
     NUM_LAYERS,
     NSELoss,
     Path,
+    BATCH_SIZE,
+    DataLoader,
+    X_train,
+    X_val,
     device,
+    nn,
+    np,
+    target_stats_train,
+    target_stats_val,
     torch,
-    train_loader,
     train_model,
-    val_loader,
+    y_train,
+    y_val,
 ):
     # ── Train with NSE + log-NSE loss ─────────────────────────────────────
     torch.manual_seed(42)
     nse_model = BaselineLSTM(INPUT_SIZE, HIDDEN_SIZE, NUM_LAYERS, output_size=1)
 
     _optimizer_nse = torch.optim.Adam(nse_model.parameters(), lr=1e-3)
-    nse_loss_fn = NSELoss(alpha=0.5)
+    from torch.utils.data import TensorDataset as _TensorDataset
+
+    class _PhysicalRunoffLoss(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.loss = NSELoss(alpha=0.5)
+
+        def forward(self, prediction, target_and_stats):
+            target, mean, scale = target_and_stats.unbind(dim=-1)
+            prediction_mm = torch.expm1(prediction * scale + mean)
+            target_mm = torch.expm1(target * scale + mean)
+            return self.loss(prediction_mm, target_mm)
+
+    def _make_loader(features, targets, stats, *, shuffle):
+        _dataset = _TensorDataset(
+            torch.as_tensor(features, dtype=torch.float32),
+            torch.as_tensor(np.column_stack([targets, stats]), dtype=torch.float32),
+        )
+        return DataLoader(_dataset, batch_size=BATCH_SIZE, shuffle=shuffle)
+
+    nse_loss_fn = _PhysicalRunoffLoss()
 
     _ckpt_nse = Path(__file__).parent.parent / "models" / "saved" / "prob_nse_lognse"
     history_nse = train_model(
         model=nse_model,
-        train_loader=train_loader,
-        val_loader=val_loader,
+        train_loader=_make_loader(X_train, y_train, target_stats_train, shuffle=True),
+        val_loader=_make_loader(X_val, y_val, target_stats_val, shuffle=False),
         optimizer=_optimizer_nse,
         loss_fn=nse_loss_fn,
         n_epochs=50,
@@ -740,7 +762,7 @@ def _(
     pred_q_orig = np.sort(pred_q_orig, axis=1)
 
     print(f"Predictions generated for {len(obs_orig):,} test samples")
-    print(f"  Observed range:   [{obs_orig.min():.2f}, {obs_orig.max():.2f}] m³/s")
+    print(f"  Observed range:   [{obs_orig.min():.2f}, {obs_orig.max():.2f}] mm/day")
     print(f"  Baseline range:   [{pred_baseline.min():.2f}, {pred_baseline.max():.2f}]")
     print(f"  NSE+logNSE range: [{pred_nse_orig.min():.2f}, {pred_nse_orig.max():.2f}]")
     print(f"  Quantile q50:     [{pred_q_orig[:, 1].min():.2f}, {pred_q_orig[:, 1].max():.2f}]")
@@ -808,7 +830,7 @@ def _(
     _low_mask = obs_orig < _p10
     _high_mask = obs_orig > _p90
 
-    print(f"\n=== Low-Flow Metrics (Q < P10 = {_p10:.2f} m³/s) ===\n")
+    print(f"\n=== Low-Flow Metrics (Q < P10 = {_p10:.2f} mm/day) ===\n")
     _low_metrics = {}
     for _name, _pred in _models.items():
         if _low_mask.sum() > 10:
@@ -816,7 +838,7 @@ def _(
     if _low_metrics:
         print(pd.DataFrame(_low_metrics).T[["nse", "rmse", "pbias"]].round(4).to_string())
 
-    print(f"\n=== High-Flow Metrics (Q > P90 = {_p90:.2f} m³/s) ===\n")
+    print(f"\n=== High-Flow Metrics (Q > P90 = {_p90:.2f} mm/day) ===\n")
     _high_metrics = {}
     for _name, _pred in _models.items():
         if _high_mask.sum() > 10:
@@ -858,7 +880,7 @@ def _(
     ]:
         _ax.plot(_dates, _obs, "b-", alpha=0.6, linewidth=0.8, label="Observed")
         _ax.plot(_dates, _pred, color=_color, alpha=0.7, linewidth=0.8, label=_label)
-        _ax.set_ylabel("Discharge (m³/s)")
+        _ax.set_ylabel("Discharge (mm/day)")
         _ax.legend(loc="upper right", fontsize=9)
         _ax.grid(True, alpha=0.3)
         _ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
@@ -927,7 +949,7 @@ def _(
     _ax.fill_between(_dates, _q10, _q90, alpha=0.3, color="#1f77b4", label="80% PI (Q10-Q90)")
     _ax.plot(_dates, _q50, color="#1f77b4", linewidth=1.0, alpha=0.8, label="Median (Q50)")
     _ax.plot(_dates, _obs, "k-", linewidth=0.7, alpha=0.7, label="Observed")
-    _ax.set_ylabel("Discharge (m³/s)")
+    _ax.set_ylabel("Discharge (mm/day)")
     _ax.set_title(f"Basin {_plot_bid} -- Quantile LSTM Prediction Intervals",
                    fontsize=12, fontweight="bold")
     _ax.legend(loc="upper right", fontsize=9)
@@ -938,7 +960,7 @@ def _(
     _ax2 = _axes[1]
     _width = _q90 - _q10
     _ax2.fill_between(_dates, 0, _width, alpha=0.5, color="#ff7f0e")
-    _ax2.set_ylabel("Interval Width\n(m³/s)")
+    _ax2.set_ylabel("Interval Width\n(mm/day)")
     _ax2.set_xlabel("Date")
     _ax2.grid(True, alpha=0.3)
     _ax2.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
@@ -993,7 +1015,7 @@ def _(
         _ax.plot(_d, _q50_full[_s:_e], color="#1f77b4", linewidth=1.2, label="Median")
         _ax.plot(_d, _obs_full[_s:_e], "k-", linewidth=1.2, label="Observed")
         _ax.set_title(_title, fontweight="bold")
-        _ax.set_ylabel("Discharge (m³/s)")
+        _ax.set_ylabel("Discharge (mm/day)")
         _ax.legend(fontsize=8)
         _ax.grid(True, alpha=0.3)
         _ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
@@ -1026,20 +1048,24 @@ def _(mo):
     | **Sharpness** | How narrow are the intervals? (narrower = more informative) | As small as possible |
     | **CRPS** | Overall skill (combines reliability + sharpness) | 0 (perfect) |
 
-    ### CRPS: The Gold Standard
+    ### Approximating CRPS from three quantiles
 
     The **Continuous Ranked Probability Score** generalises MAE to probabilistic
     forecasts.  For a set of quantiles, it can be approximated as:
 
     $$\text{CRPS} \approx \frac{1}{K} \sum_{k=1}^{K} 2 \cdot L_{\tau_k}(\hat{Q}_{\tau_k}, Q_{obs})$$
 
-    where $L_{\tau}$ is the pinball loss at quantile $\tau$.  Lower is better.
+    where $L_{\tau}$ is the pinball loss at quantile $\tau$. Lower is better.
+    The continuous score integrates over all quantile levels. Our equal-weight
+    average for 0.1, 0.5 and 0.9 is a coarse approximation. For model comparisons
+    use identical quantile levels or compute CRPS from a fuller predictive
+    distribution. [Gneiting and Raftery (2007)](https://doi.org/10.1198/016214506000001437)
     """)
     return
 
 
 @app.cell
-def _(QUANTILES, np, obs_orig, pd, plt, pred_q_orig):
+def _(QUANTILES, np, obs_orig, pred_q_orig):
     # ── Reliability: coverage of the 80% prediction interval ──────────────
     _q10 = pred_q_orig[:, 0]
     _q90 = pred_q_orig[:, 2]
@@ -1049,53 +1075,30 @@ def _(QUANTILES, np, obs_orig, pd, plt, pred_q_orig):
 
     print(f"=== Reliability ===")
     print(f"80% PI coverage: {coverage_80:.1f}%  (target: 80.0%)")
-    if coverage_80 > 85:
-        print("  → Over-dispersed: intervals are too wide (conservative)")
-    elif coverage_80 < 75:
-        print("  → Under-dispersed: intervals are too narrow (overconfident)")
-    else:
-        print("  → Well calibrated!")
 
     # ── Sharpness: average interval width ─────────────────────────────────
     _widths = _q90 - _q10
     sharpness = _widths.mean()
     print(f"\n=== Sharpness ===")
-    print(f"Mean interval width: {sharpness:.3f} m³/s")
-    print(f"Median interval width: {np.median(_widths):.3f} m³/s")
+    print(f"Mean interval width: {sharpness:.3f} mm/day")
+    print(f"Median interval width: {np.median(_widths):.3f} mm/day")
 
     # ── CRPS approximation from quantiles ─────────────────────────────────
     _quantile_arr = np.array(QUANTILES)
     _crps_samples = np.zeros(len(obs_orig))
+    print("\nMean pinball loss by quantile (mm/day):")
     for _k, _tau in enumerate(_quantile_arr):
         _error = obs_orig - pred_q_orig[:, _k]
         _pinball = np.where(_error >= 0, _tau * _error, (_tau - 1) * _error)
+        print(f"  Q{_tau * 100:.0f}: {_pinball.mean():.4f}")
         _crps_samples += 2 * _pinball
     _crps_samples /= len(QUANTILES)
     crps_mean = _crps_samples.mean()
 
     print(f"\n=== CRPS (approximation from {len(QUANTILES)} quantiles) ===")
-    print(f"Mean CRPS: {crps_mean:.4f} m³/s")
+    print(f"Mean approximate CRPS: {crps_mean:.4f} mm/day")
     print("(Lower is better. For comparison, MAE of the median is "
           f"{np.mean(np.abs(obs_orig - pred_q_orig[:, 1])):.4f})")
-
-    # ── Reliability diagram ───────────────────────────────────────────────
-    # Check coverage at multiple nominal levels
-    _check_quantiles = np.arange(0.05, 1.0, 0.05)
-    # For a proper reliability diagram we'd need more quantiles;
-    # approximate by interpolating between our 3 quantiles
-    _nominal_levels = [0.1, 0.5, 0.9]
-    _observed_freqs = []
-    for _tau in _nominal_levels:
-        _idx = QUANTILES.index(_tau) if _tau in QUANTILES else None
-        if _idx is not None:
-            _freq = (obs_orig <= pred_q_orig[:, _idx]).mean()
-            _observed_freqs.append((_tau, _freq))
-
-    print("\n=== Reliability (per quantile) ===")
-    print(f"{'Nominal':>10s}  {'Observed':>10s}  {'Status':>12s}")
-    for _nom, _obs_freq in _observed_freqs:
-        _status = "OK" if abs(_obs_freq - _nom) < 0.05 else "Miscalibrated"
-        print(f"{_nom:10.2f}  {_obs_freq:10.3f}  {_status:>12s}")
 
     return coverage_80, crps_mean, sharpness
 
@@ -1173,7 +1176,7 @@ def _(
 
     # CRPS
     _axes[2].bar(_x, basin_prob_df["crps"], color="#ff7f0e", edgecolor="black", linewidth=0.3)
-    _axes[2].set_ylabel("CRPS (m³/s)")
+    _axes[2].set_ylabel("Approx. CRPS (mm/day)")
     _axes[2].set_title("CRPS (lower = better)")
 
     for _ax in _axes:
@@ -1200,36 +1203,33 @@ def _(mo):
 
     ## 10. How Does Uncertainty Change with Flow Regime?
 
-    A well-behaved probabilistic model should produce:
-    - **Wider intervals during floods** (more uncertainty)
-    - **Narrower intervals during baseflow** (more confidence)
-    - **Consistent coverage** across all flow levels (~80% everywhere)
-
-    This is called **conditional calibration** -- the prediction intervals are
-    reliable not just on average, but within each flow regime.
+    Group predictions by their median (Q50) to ask whether the interval has
+    similar coverage when the model expects low, medium or high flow. The
+    predicted median is available before checking the observed flow. An 80%
+    interval should contain roughly 80% of the observations within each group
+    when it is calibrated for that group. Width and coverage describe different
+    properties, so inspect both. [Klotz et al. (2022)](https://doi.org/10.5194/hess-26-1673-2022)
     """)
     return
 
 
 @app.cell
 def _(np, obs_orig, plt, pred_q_orig):
-    # ── Interval width vs observed flow ───────────────────────────────────
+    _median = pred_q_orig[:, 1]
     _widths = pred_q_orig[:, 2] - pred_q_orig[:, 0]
-    _relative_widths = _widths / (obs_orig + 0.01)  # normalise by observed flow
-
-    # Bin by flow percentile
-    _percentiles = np.percentile(obs_orig, np.arange(0, 101, 10))
+    _relative_widths = _widths / (_median + 0.01)
+    _cutoffs = np.quantile(_median, [1 / 3, 2 / 3])
+    _groups = np.searchsorted(_cutoffs, _median, side="left")
     _bin_labels = []
     _bin_widths = []
     _bin_rel_widths = []
     _bin_coverage = []
 
-    for _i in range(len(_percentiles) - 1):
-        _mask = (obs_orig >= _percentiles[_i]) & (obs_orig < _percentiles[_i + 1])
-        if _mask.sum() < 5:
+    for _i, _label in enumerate(("Low", "Middle", "High")):
+        _mask = _groups == _i
+        if not _mask.any():
             continue
-        _label = f"P{_i * 10}-P{(_i + 1) * 10}"
-        _bin_labels.append(_label)
+        _bin_labels.append(f"{_label} Q50\n(n={_mask.sum():,})")
         _bin_widths.append(_widths[_mask].mean())
         _bin_rel_widths.append(_relative_widths[_mask].mean())
 
@@ -1244,7 +1244,7 @@ def _(np, obs_orig, plt, pred_q_orig):
                   edgecolor="black", linewidth=0.3)
     _axes[0].set_xticks(range(len(_bin_labels)))
     _axes[0].set_xticklabels(_bin_labels, rotation=45, fontsize=8)
-    _axes[0].set_ylabel("Mean Interval Width (m³/s)")
+    _axes[0].set_ylabel("Mean Interval Width (mm/day)")
     _axes[0].set_title("Absolute Uncertainty vs Flow Level")
     _axes[0].grid(True, alpha=0.3, axis="y")
 
@@ -1253,7 +1253,7 @@ def _(np, obs_orig, plt, pred_q_orig):
                   edgecolor="black", linewidth=0.3)
     _axes[1].set_xticks(range(len(_bin_labels)))
     _axes[1].set_xticklabels(_bin_labels, rotation=45, fontsize=8)
-    _axes[1].set_ylabel("Relative Width (width / Q_obs)")
+    _axes[1].set_ylabel("Width / (Q50 + 0.01)")
     _axes[1].set_title("Relative Uncertainty vs Flow Level")
     _axes[1].grid(True, alpha=0.3, axis="y")
 
@@ -1264,7 +1264,7 @@ def _(np, obs_orig, plt, pred_q_orig):
     _axes[2].set_xticks(range(len(_bin_labels)))
     _axes[2].set_xticklabels(_bin_labels, rotation=45, fontsize=8)
     _axes[2].set_ylabel("Coverage (%)")
-    _axes[2].set_title("Conditional Calibration")
+    _axes[2].set_title("Coverage by Predicted Flow")
     _axes[2].legend(fontsize=8)
     _axes[2].grid(True, alpha=0.3, axis="y")
     _axes[2].set_ylim(0, 100)
@@ -1277,7 +1277,7 @@ def _(np, obs_orig, plt, pred_q_orig):
 
 
 # ======================================================================
-# PART 11 -- PIT Histogram (Probability Integral Transform)
+# PART 11 -- Quantile Reliability
 # ======================================================================
 
 
@@ -1286,76 +1286,38 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 11. PIT Histogram
+    ## 11. Does each quantile occur at its stated frequency?
 
-    The **Probability Integral Transform (PIT)** is a powerful diagnostic for
-    probabilistic forecasts.  If the predicted distribution is perfectly
-    calibrated, the PIT values should follow a **uniform distribution** --
-    the histogram should be flat.
+    For continuous flows, about 10% of outcomes should fall below Q10, about
+    50% below Q50 and about 90% below Q90 if the corresponding quantiles are
+    calibrated. Compare those targets with the observed frequencies. If flows
+    tie a quantile, the strict and inclusive frequencies bound the target.
 
-    - **Hump in the middle** → over-dispersed (intervals too wide)
-    - **U-shape** → under-dispersed (intervals too narrow)
-    - **Skewed** → systematic bias in the predicted distribution
-
-    We approximate the PIT using our three quantiles by checking where the
-    observation falls relative to the predicted quantiles.
+    A probability integral transform (PIT) histogram uses a full predictive
+    distribution. Here the three quantiles support three reliability checks.
+    The shape of the distribution between and beyond them requires additional
+    information. [Gneiting et al. (2007)](https://doi.org/10.1111/j.1467-9868.2007.00587.x)
     """)
     return
 
 
 @app.cell
 def _(QUANTILES, np, obs_orig, plt, pred_q_orig):
-    # ── Approximate PIT from quantiles ────────────────────────────────────
-    # For each observation, determine which "bin" it falls into
-    # relative to the predicted quantiles.
-    _n = len(obs_orig)
-    _pit = np.zeros(_n)
+    _levels = np.asarray(QUANTILES)
+    _below = (obs_orig[:, None] < pred_q_orig).mean(axis=0)
+    _at_or_below = (obs_orig[:, None] <= pred_q_orig).mean(axis=0)
+    for _quantile, _lower, _upper in zip(_levels, _below, _at_or_below):
+        print(f"Q{_quantile * 100:.0f}: {_lower:.1%} below, {_upper:.1%} at or below")
 
-    _q_levels = np.array([0.0] + QUANTILES + [1.0])  # [0.0, 0.1, 0.5, 0.9, 1.0]
-
-    for _i in range(_n):
-        _obs_i = obs_orig[_i]
-        _q_vals = pred_q_orig[_i]  # [q10, q50, q90]
-
-        if _obs_i <= _q_vals[0]:
-            # Below q10 → PIT in [0, 0.1]
-            _pit[_i] = 0.05  # midpoint
-        elif _obs_i <= _q_vals[1]:
-            # Between q10 and q50 → PIT in [0.1, 0.5]
-            _frac = (_obs_i - _q_vals[0]) / max(_q_vals[1] - _q_vals[0], 1e-6)
-            _pit[_i] = 0.1 + _frac * 0.4
-        elif _obs_i <= _q_vals[2]:
-            # Between q50 and q90 → PIT in [0.5, 0.9]
-            _frac = (_obs_i - _q_vals[1]) / max(_q_vals[2] - _q_vals[1], 1e-6)
-            _pit[_i] = 0.5 + _frac * 0.4
-        else:
-            # Above q90 → PIT in [0.9, 1.0]
-            _pit[_i] = 0.95  # midpoint
-
-    _fig, _ax = plt.subplots(figsize=(8, 4))
-    _ax.hist(_pit, bins=20, density=True, color="#1f77b4", edgecolor="black",
-              linewidth=0.5, alpha=0.8)
-    _ax.axhline(1.0, color="red", linestyle="--", linewidth=1.5, label="Ideal (uniform)")
-    _ax.set_xlabel("PIT Value")
-    _ax.set_ylabel("Density")
-    _ax.set_title("PIT Histogram -- Quantile LSTM", fontsize=12, fontweight="bold")
+    _fig, _ax = plt.subplots(figsize=(6, 5))
+    _ax.plot([0, 1], [0, 1], linestyle="--", color="gray", label="Stated frequency")
+    _ax.vlines(_levels, _below, _at_or_below, color="steelblue", linewidth=2)
+    _ax.scatter(_levels, _below, color="steelblue", label="Below the quantile")
+    _ax.scatter(_levels, _at_or_below, marker="_", color="steelblue", label="At or below")
+    _ax.set(xlabel="Quantile level", ylabel="Observed fraction", xlim=(0, 1), ylim=(0, 1))
     _ax.legend()
-    _ax.grid(True, alpha=0.3)
-    _ax.set_xlim(0, 1)
-
     _fig.tight_layout()
     plt.show()
-
-    # Interpret
-    _pit_std = np.std(_pit)
-    _expected_std = np.sqrt(1 / 12)  # std of uniform(0,1)
-    print(f"PIT std: {_pit_std:.3f}  (uniform std = {_expected_std:.3f})")
-    if _pit_std < _expected_std * 0.85:
-        print("→ Intervals appear over-dispersed (too wide)")
-    elif _pit_std > _expected_std * 1.15:
-        print("→ Intervals appear under-dispersed (too narrow)")
-    else:
-        print("→ Reasonably well calibrated")
     return
 
 
@@ -1383,6 +1345,8 @@ def _(mo):
 @app.cell
 def _(
     Path,
+    USE_SYNTHETIC,
+    basin_data,
     basin_ids_test,
     dates_test_list,
     np,
@@ -1392,9 +1356,12 @@ def _(
     pred_q_orig,
     save_predictions,
 ):
+    from src.data_loader import processed_dataset as _processed_dataset
+
     _project_root = Path(__file__).parent.parent
     _out_dir = _project_root / "outputs" / "predictions"
     _out_dir.mkdir(parents=True, exist_ok=True)
+    _dataset = "NB11 synthetic" if USE_SYNTHETIC else _processed_dataset(basin_data)
 
     # ── Save NSE+logNSE model predictions ─────────────────────────────────
     save_predictions(
@@ -1405,6 +1372,8 @@ def _(
         split=np.array(["test"] * len(obs_orig)),
         model_name="lstm_nse_lognse",
         output_dir=_out_dir,
+        dataset=_dataset,
+        lead_days=0,
     )
     print("Saved: lstm_nse_lognse.parquet")
 
@@ -1417,6 +1386,8 @@ def _(
         split=np.array(["test"] * len(obs_orig)),
         model_name="lstm_quantile",
         output_dir=_out_dir,
+        dataset=_dataset,
+        lead_days=0,
     )
 
     # Save quantile-specific predictions as a separate parquet
@@ -1433,7 +1404,7 @@ def _(
 
     print("Saved: lstm_quantile.parquet (point predictions)")
     print("Saved: lstm_quantile_intervals.parquet (with Q10/Q50/Q90)")
-    print(f"\nThese will be picked up by NB14 (Grand Comparison).")
+    print("\nNB14 uses the point-prediction files. The interval file retains all three quantiles.")
     return
 
 
@@ -1457,8 +1428,8 @@ def _(mo, coverage_80, crps_mean, sharpness, metrics_df):
     | **NSE + log-NSE loss** | Balances high and low flow performance via alpha parameter |
     | **Quantile regression** | Same LSTM, different loss → full prediction intervals |
     | **80% coverage** | Our model achieved {coverage_80:.1f}% (target: 80%) |
-    | **CRPS** | {crps_mean:.4f} m³/s -- combines reliability and sharpness |
-    | **Sharpness** | Mean interval width: {sharpness:.3f} m³/s |
+    | **Approx. CRPS** | {crps_mean:.4f} mm/day -- combines reliability and sharpness |
+    | **Sharpness** | Mean interval width: {sharpness:.3f} mm/day |
 
     ### The three loss functions compared
 
@@ -1474,10 +1445,16 @@ def _(mo, coverage_80, crps_mean, sharpness, metrics_df):
       without confidence bounds is incomplete.
     - **Start with 3 quantiles** (10, 50, 90).  Add more (e.g., 5, 25, 75, 95)
       for a richer representation of the predictive distribution.
-    - **Check conditional calibration** -- reliability should hold across flow
-      regimes, not just on average.
-    - **Use CRPS** as your primary probabilistic metric -- it rewards both
-      reliability (correct coverage) and sharpness (narrow intervals).
+    - **Check calibration in groups defined at issue time**, for example by
+      predicted flow or season.
+    - **Score the available quantiles with pinball loss.** CRPS scores a full
+      predictive distribution. The three-quantile approximation here illustrates
+      how to combine quantile scores across levels.
+
+    ### References
+
+    - [Koenker and Bassett (1978), Regression Quantiles](https://doi.org/10.2307/1913643)
+    - [Gneiting and Raftery (2007), Strictly Proper Scoring Rules](https://doi.org/10.1198/016214506000001437)
 
     ### What's next
 
@@ -1487,11 +1464,6 @@ def _(mo, coverage_80, crps_mean, sharpness, metrics_df):
     | **NB13** | Non-stationarity and climate change robustness |
     | **NB14** | Grand comparison of all models |
     """)
-    return
-
-
-@app.cell
-def _():
     return
 
 

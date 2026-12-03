@@ -836,130 +836,43 @@ def _(mo):
     mo.md(r"""
     ---
 
-    ## 7b. Forecast Skill by Lead Time (1-10 Days)
+    ## 7b. Persistence by lead time and an HBV simulation reference
 
-    An important question in operational hydrology: **how does forecast skill degrade
-    with lead time?**
+    At issue time $t$, a persistence forecast copies the most recent available
+    discharge observation, $Q_{obs}(t)$, to each target day $t+k$.
 
-    A conceptual model like HBV runs in **simulation mode** -- it uses only forcing
-    inputs (precipitation, temperature, PET), never observed discharge as feedback.
-    This means the simulation at day $t+k$ is equally a "forecast" regardless of $k$,
-    *given perfect forcing*.
-
-    To evaluate forecast skill meaningfully, we compare against a **persistence
-    baseline** -- the naive forecast that tomorrow's discharge equals today's:
-
-    $$Q_{forecast}(t+k) = Q_{observed}(t)$$
-
-    Persistence is a surprisingly strong baseline for short lead times (1-2 days)
-    because streamflow is highly autocorrelated. But it degrades quickly at longer
-    horizons, while a process-based model maintains skill as long as forcing is accurate.
+    The HBV simulation uses historical meteorology, including the target day's
+    forcing. Its score is a fixed reference on the same valid dates. To evaluate
+    an HBV forecast at a real lead, force the model with weather predictions
+    available at the issue time and verify against the same persistence baseline.
+    Notebook 16 builds a one-day-ahead forecast from observations available at issue.
     """)
     return
 
 
 @app.cell
-def _(
-    example_bid,
-    metrics,
-    np,
-    plt,
-    y_obs_test,
-    y_sim_test,
-):
-    # =========================================================================
-    # Forecast skill by lead time: HBV-Light vs persistence baseline
-    # =========================================================================
+def _(example_bid, metrics, np, plt, y_obs_test, y_sim_test):
+    _max_lead = 10
+    _leads = range(1, _max_lead + 1)
+    _observed = y_obs_test[_max_lead:]
+    _hbv = y_sim_test[_max_lead:]
+    _persistence = [y_obs_test[_max_lead - k : len(y_obs_test) - k] for k in _leads]
+    _valid = np.isfinite(np.vstack([_observed, _hbv, *_persistence])).all(axis=0)
 
-    _max_lead = 10  # days
-
-    # Use test-period data for forecast skill evaluation
-    _obs = y_obs_test
-    _sim = y_sim_test
-
-    _lead_times = list(range(1, _max_lead + 1))
-    _nse_model = []
-    _nse_persist = []
-    _rmse_model = []
-    _rmse_persist = []
-    _corr_model = []
-    _corr_persist = []
-
-    for _k in _lead_times:
-        # Target: observed discharge at time t+k
-        _target = _obs[_k:]
-
-        # Model "forecast": simulated discharge at t+k (uses perfect forcing)
-        _model_fc = _sim[_k:]
-
-        # Persistence "forecast": observed discharge at time t
-        _persist_fc = _obs[:-_k]
-
-        # Compute metrics
-        _nse_model.append(metrics.nse(_target, _model_fc))
-        _nse_persist.append(metrics.nse(_target, _persist_fc))
-        _rmse_model.append(metrics.rmse(_target, _model_fc))
-        _rmse_persist.append(metrics.rmse(_target, _persist_fc))
-
-        # Correlation
-        _corr_model.append(np.corrcoef(_target, _model_fc)[0, 1])
-        _corr_persist.append(np.corrcoef(_target, _persist_fc)[0, 1])
-
-    # --- Plot ---
-    _fig, _axes = plt.subplots(1, 3, figsize=(16, 5))
-
-    # NSE vs lead time
-    _axes[0].plot(_lead_times, _nse_model, "o-", color="#E53935",
-                  linewidth=2, markersize=6, label="HBV-Light")
-    _axes[0].plot(_lead_times, _nse_persist, "s--", color="#757575",
-                  linewidth=2, markersize=6, label="Persistence")
-    _axes[0].set_xlabel("Lead Time (days)")
-    _axes[0].set_ylabel("NSE")
-    _axes[0].set_title("Nash-Sutcliffe Efficiency vs Lead Time")
-    _axes[0].legend()
-    _axes[0].grid(True, alpha=0.3)
-    _axes[0].set_xticks(_lead_times)
-    _axes[0].axhline(y=0, color="gray", linestyle=":", alpha=0.5)
-
-    # RMSE vs lead time
-    _axes[1].plot(_lead_times, _rmse_model, "o-", color="#E53935",
-                  linewidth=2, markersize=6, label="HBV-Light")
-    _axes[1].plot(_lead_times, _rmse_persist, "s--", color="#757575",
-                  linewidth=2, markersize=6, label="Persistence")
-    _axes[1].set_xlabel("Lead Time (days)")
-    _axes[1].set_ylabel("RMSE (mm/day)")
-    _axes[1].set_title("RMSE vs Lead Time")
-    _axes[1].legend()
-    _axes[1].grid(True, alpha=0.3)
-    _axes[1].set_xticks(_lead_times)
-
-    # Correlation vs lead time
-    _axes[2].plot(_lead_times, _corr_model, "o-", color="#E53935",
-                  linewidth=2, markersize=6, label="HBV-Light")
-    _axes[2].plot(_lead_times, _corr_persist, "s--", color="#757575",
-                  linewidth=2, markersize=6, label="Persistence")
-    _axes[2].set_xlabel("Lead Time (days)")
-    _axes[2].set_ylabel("Correlation (r)")
-    _axes[2].set_title("Correlation vs Lead Time")
-    _axes[2].legend()
-    _axes[2].grid(True, alpha=0.3)
-    _axes[2].set_xticks(_lead_times)
-
-    plt.suptitle(f"Forecast Skill by Lead Time (Test Period, Basin {example_bid})", fontsize=13)
-    plt.tight_layout()
+    _fig, _axes = plt.subplots(1, 2, figsize=(11, 4))
+    for _ax, _score, _label in (
+        (_axes[0], metrics.nse, "NSE"),
+        (_axes[1], metrics.rmse, "RMSE (mm/day)"),
+    ):
+        _reference = _score(_observed[_valid], _hbv[_valid])
+        _scores = [_score(_observed[_valid], pred[_valid]) for pred in _persistence]
+        _ax.axhline(_reference, color="#E53935", label="HBV with historical forcing")
+        _ax.plot(_leads, _scores, "s--", color="#555555", label="Persistence forecast")
+        _ax.set(xlabel="Persistence lead (days)", ylabel=_label, xticks=list(_leads))
+        _ax.legend()
+    _fig.suptitle(f"Persistence skill and simulation reference, basin {example_bid}")
+    _fig.tight_layout()
     plt.show()
-
-    # Print summary table
-    print(f"\n  Forecast Skill Summary (Test Period, Basin {example_bid}):")
-    print(f"  {'Lead (d)':<10} {'NSE (HBV)':>10} {'NSE (Pers)':>12} {'RMSE (HBV)':>12} {'RMSE (Pers)':>12}")
-    print(f"  {'-'*58}")
-    for _i, _k in enumerate(_lead_times):
-        print(f"  {_k:<10} {_nse_model[_i]:>10.3f} {_nse_persist[_i]:>12.3f} "
-              f"{_rmse_model[_i]:>12.3f} {_rmse_persist[_i]:>12.3f}")
-
-    print(f"\n  Key insight: HBV-Light maintains ~constant skill across lead times")
-    print(f"  (it uses forcing, not lagged discharge). Persistence degrades rapidly")
-    print(f"  because streamflow autocorrelation weakens at longer lags.")
     return
 
 
@@ -1622,7 +1535,7 @@ def _(mo):
 
 
 @app.cell
-def _(data_loader, multi_basin_results, np, pd, project_root):
+def _(HAS_PYDROLOGY, USE_SYNTHETIC, data_loader, multi_basin_results, np, pd, project_root):
     # =========================================================================
     # Save predictions in standard format
     # =========================================================================
@@ -1651,6 +1564,7 @@ def _(data_loader, multi_basin_results, np, pd, project_root):
                 _all_sim.extend(split_df["simulated"].values)
                 _all_splits.extend([split_name] * len(split_df))
 
+    _dataset = ("NB04 synthetic" if USE_SYNTHETIC else "CAMELS-CH v0.9") if HAS_PYDROLOGY else None
     _hbv_path = data_loader.save_predictions(
         basin_ids=np.array(_all_bids),
         dates=np.array(_all_dates),
@@ -1659,6 +1573,8 @@ def _(data_loader, multi_basin_results, np, pd, project_root):
         split=np.array(_all_splits),
         model_name="hbv_light",
         output_dir=_output_dir,
+        dataset=_dataset,
+        lead_days=0,
     )
 
     print(f"\nHBV-Light predictions saved to: {_hbv_path}")
@@ -1731,7 +1647,7 @@ def _(metrics_test_hbv, mo):
     - **HBV model**: Bergstrom, S. (1995). "The HBV model." *Computer Models of
       Watershed Hydrology*, V.P. Singh (Ed.), pp. 443-476.
     - **HBV-Light**: Seibert, J. & Vis, M.J.P. (2012). "Teaching hydrological modeling
-      with a user-friendly catchment-runoff-model software package." *HESS*, 16(9).
+      with a user-friendly catchment-runoff-model software package." *HESS*, 16(9). [Paper](https://doi.org/10.5194/hess-16-3315-2012)
     - **DL vs. conceptual models**: Kratzert, F. et al. (2019). "Towards learning
       universal, regional, and local hydrological behaviors via machine learning applied
       to large-sample datasets." *HESS*, 23(12), 5089-5110.

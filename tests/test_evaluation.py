@@ -8,8 +8,72 @@ from src.evaluation import (
     _evaluate_per_basin,
     bootstrap_confidence_intervals,
     evaluate_model,
+    paired_nse_block_bootstrap,
+    select_aligned_predictions,
     wilcoxon_test,
 )
+
+
+def test_comparison_uses_shared_test_dates_and_observations():
+    dates = pd.date_range("2020-01-01", periods=5)
+    first = pd.DataFrame(
+        {
+            "basin_id": ["A"] * 5,
+            "date": dates,
+            "observed": [1.0, 2.0, 3.0, 4.0, 5.0],
+            "predicted": [1.1, 2.1, 3.1, 4.1, 5.1],
+            "split": ["train", "test", "test", "test", "test"],
+        }
+    )
+    second = first.iloc[:4].copy()
+    second.loc[2, "observed"] = 400.0
+    unrelated = first.assign(basin_id="B")
+
+    result = select_aligned_predictions(
+        {"first": first, "second": second, "unrelated": unrelated}, min_rows=2
+    )
+
+    assert list(result) == ["first", "second"]
+    for frame in result.values():
+        assert frame["date"].tolist() == [dates[1], dates[3]]
+        assert frame["observed"].tolist() == [2.0, 4.0]
+
+
+def test_paired_bootstrap_uses_shared_consecutive_days_and_equal_basin_weights():
+    days = pd.date_range("2020-01-01", periods=12).append(pd.DatetimeIndex(["2020-01-20"]))
+    index = pd.MultiIndex.from_product([["A", "B"], days], names=["basin_id", "date"])
+    baseline = index.to_frame(index=False).assign(split="test")
+    baseline["observed"] = np.tile(np.arange(1.0, 14.0), 2)
+    baseline.loc[baseline["basin_id"].eq("B"), "observed"] *= 2
+    baseline["predicted"] = baseline["observed"] + 2
+    baseline.loc[baseline["date"].eq(days[-1]), "predicted"] += 1000
+    candidate = baseline.assign(predicted=baseline["observed"]).sort_values("date")
+    candidate = candidate.loc[~(candidate["basin_id"].eq("B") & candidate["date"].eq(days[0]))]
+
+    result = paired_nse_block_bootstrap(baseline, candidate, block_days=4)
+
+    expected = np.mean([4 / np.var(np.arange(2.0, 13.0)), 4 / np.var(np.arange(2.0, 13.0) * 2)])
+    assert result["gain"] == pytest.approx(expected)
+    assert 0 < result["lower"] <= result["upper"]
+    assert result["basins"] == 2
+    assert result["days"] == 11
+    reverse = paired_nse_block_bootstrap(candidate, baseline, block_days=4)
+    assert reverse["gain"] == pytest.approx(-result["gain"])
+    assert reverse["upper"] == pytest.approx(-result["lower"])
+
+
+def test_paired_bootstrap_rejects_records_without_consecutive_blocks():
+    frame = pd.DataFrame(
+        {
+            "basin_id": "A",
+            "date": pd.date_range("2020-01-01", periods=24, freq="2D"),
+            "observed": np.arange(24.0),
+            "predicted": np.arange(24.0),
+            "split": "test",
+        }
+    )
+    with pytest.raises(ValueError, match="complete blocks"):
+        paired_nse_block_bootstrap(frame, frame, block_days=5)
 
 
 # ---------------------------------------------------------------------------

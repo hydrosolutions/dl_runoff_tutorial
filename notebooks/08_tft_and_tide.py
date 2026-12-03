@@ -729,7 +729,7 @@ def _(
                 return out
 
         # Prepare sequences
-        _features = ["precipitation", "temperature_mean", "pet", "discharge_spec"]
+        _features = ["precipitation", "temperature_mean", "pet"]
         _seq_len = 60
 
         def _make_sequences(df, features, seq_len):
@@ -1228,7 +1228,7 @@ def _(
                 out = self.decoder(encoded).squeeze(-1)
                 return out
 
-        _features = ["precipitation", "temperature_mean", "pet", "discharge_spec"]
+        _features = ["precipitation", "temperature_mean", "pet"]
         _seq_len = 60
 
         def _make_seqs(df, features, seq_len):
@@ -1410,9 +1410,10 @@ def _(mo):
 
     ## 7. Comparison: TFT vs TiDE vs LSTM
 
-    Let us now put the models side by side.  If you trained an LSTM in
-    Notebook 06 and saved its predictions, we load them here.  Otherwise
-    we train a quick baseline LSTM on the same data.
+    For the PyTorch demonstrations, compare scores on the shared test days of
+    the same basin. Use the saved single-basin LSTM from Notebook 06 when it
+    matches the dataset, or train a smaller LSTM here. These scores compare the
+    complete setups, including their input variables and lookback lengths.
     """)
     return
 
@@ -1420,6 +1421,10 @@ def _(mo):
 @app.cell
 def _(
     DEVICE,
+    FOCUS_BASIN,
+    HAS_DARTS,
+    HAS_PF,
+    hydro_df,
     np,
     pd,
     plt,
@@ -1439,6 +1444,8 @@ def _(
     load_predictions,
     Path,
 ):
+    from src.evaluation import align_test_predictions as _align_test_predictions
+
     # =========================================================================
     # Load or train LSTM baseline
     # =========================================================================
@@ -1449,18 +1456,19 @@ def _(
     lstm_train_time = None
     lstm_n_params = None
 
-    if "lstm" in _available:
-        _lstm_df = load_predictions("lstm", _project_root / "outputs" / "predictions")
-        _lstm_test = _lstm_df[_lstm_df["split"] == "test"]
-        if len(_lstm_test) > 0:
-            lstm_predictions = pd.DataFrame({
-                "date": _lstm_test["date"].values,
-                "observed": _lstm_test["observed"].values,
-                "predicted": _lstm_test["predicted"].values,
-            })
-            lstm_train_time = None  # unknown
-            lstm_n_params = None
-            print(f"Loaded LSTM predictions from NB06: {len(lstm_predictions)} days")
+    _dataset = hydro_df.attrs.get("dataset")
+    if _dataset and "lstm_single" in _available and not (HAS_PF or HAS_DARTS):
+        try:
+            _lstm_df = load_predictions("lstm_single", _project_root / "outputs" / "predictions")
+            if (_lstm_df.attrs.get("dataset"), _lstm_df.attrs.get("lead_days")) == (_dataset, 0):
+                _lstm_test = _lstm_df.loc[
+                    _lstm_df["split"].eq("test") & _lstm_df["basin_id"].astype(str).eq(FOCUS_BASIN)
+                ]
+                if not _lstm_test.empty:
+                    lstm_predictions = _lstm_test[["date", "observed", "predicted"]]
+                    print(f"Loaded LSTM predictions from NB06 for basin {FOCUS_BASIN}.")
+        except (OSError, ValueError) as _error:
+            print(f"Could not read the saved LSTM predictions: {_error}")
 
     if lstm_predictions is None:
         print("No saved LSTM predictions found. Training a quick baseline LSTM...\n")
@@ -1476,7 +1484,7 @@ def _(
                 out, _ = self.lstm(x)
                 return self.fc(out[:, -1, :]).squeeze(-1)
 
-        _features = ["precipitation", "temperature_mean", "pet", "discharge_spec"]
+        _features = ["precipitation", "temperature_mean", "pet"]
         _seq_len = 60
 
         def _mk_seq(df, feats, sl):
@@ -1559,10 +1567,27 @@ def _(
     # =========================================================================
     # Compute metrics for all three models
     # =========================================================================
+    _model_frames = {
+        "TFT/Attention": tft_predictions,
+        "TiDE/MLP": tide_predictions,
+        "LSTM": lstm_predictions,
+    }
+    if not (HAS_PF or HAS_DARTS):
+        _aligned = _align_test_predictions({
+            _name: _frame.assign(basin_id=FOCUS_BASIN, split="test")
+            for _name, _frame in _model_frames.items()
+        })
+        if _aligned:
+            _model_frames = _aligned
+            print(f"Scoring {len(_model_frames['LSTM']):,} shared test days.")
+    else:
+        _aligned = {}
+
+    if not _aligned:
+        print("Scores describe each model's own test data and forcing setup.")
+
     _model_results = {}
-    for _name, _df in [("TFT/Attention", tft_predictions),
-                        ("TiDE/MLP", tide_predictions),
-                        ("LSTM", lstm_predictions)]:
+    for _name, _df in _model_frames.items():
         _o = _df["observed"].values
         _p = _df["predicted"].values
         _m = compute_all_metrics(_o, _p)
@@ -1675,9 +1700,13 @@ def _(mo):
 
 
 @app.cell
-def _(FOCUS_BASIN, np, save_predictions, tft_predictions, tide_predictions, Path):
+def _(
+    FOCUS_BASIN, HAS_DARTS, HAS_PF, Path, USING_SYNTHETIC, hydro_df, np,
+    save_predictions, tft_predictions, tide_predictions,
+):
     _project_root = Path(__file__).parent.parent
     _output_dir = _project_root / "outputs" / "predictions"
+    _dataset = "NB08 synthetic" if USING_SYNTHETIC else hydro_df.attrs.get("dataset")
 
     # --- Save TFT predictions ---
     _tft_dates = tft_predictions["date"].values
@@ -1690,8 +1719,10 @@ def _(FOCUS_BASIN, np, save_predictions, tft_predictions, tide_predictions, Path
         observed=_tft_obs,
         predicted=_tft_pred,
         split=np.full(len(_tft_dates), "test"),
-        model_name="tft",
+        model_name="tft" if HAS_PF else "attention_demo",
         output_dir=_output_dir,
+        dataset=_dataset if not HAS_PF else None,
+        lead_days=0 if not HAS_PF else None,
     )
 
     # --- Save TiDE predictions ---
@@ -1705,8 +1736,10 @@ def _(FOCUS_BASIN, np, save_predictions, tft_predictions, tide_predictions, Path
         observed=_tide_obs,
         predicted=_tide_pred,
         split=np.full(len(_tide_dates), "test"),
-        model_name="tide",
+        model_name="tide" if HAS_DARTS else "tide_style_demo",
         output_dir=_output_dir,
+        dataset=_dataset if not HAS_DARTS else None,
+        lead_days=0 if not HAS_DARTS else None,
     )
 
     print("\nBoth prediction files saved. They will be picked up by NB14.")

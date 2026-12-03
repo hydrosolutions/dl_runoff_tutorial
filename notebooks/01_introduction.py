@@ -32,6 +32,10 @@ def _(mo):
     - A claim that DL should replace process-based models
     - Focused on achieving state-of-the-art benchmarks
 
+    The core model exercises use historical meteorology, including the target day's
+    inputs. For a day-ahead forecast, use information available when it is issued.
+    The Nepal transfer exercise (NB16) makes that cutoff explicit.
+
     By the end, you'll be able to train your own LSTM model, evaluate it using familiar
     hydrological metrics, and make informed decisions about when DL might be useful for
     your work.
@@ -77,9 +81,9 @@ def _(mo):
     Deep learning models—particularly **Long Short-Term Memory (LSTM)** networks—have shown
     remarkable results in hydrological prediction:
 
-    > "A single LSTM model, trained on data from 531 basins in the United States,
-    > outperformed traditional hydrological models calibrated individually for each basin."
-    > — Kratzert et al. (2019)
+    In a benchmark across 531 US CAMELS basins, a regional LSTM trained with historical
+    meteorology and catchment attributes outperformed the benchmarks studied, including
+    individually calibrated hydrological models. [Kratzert et al. (2019)](https://doi.org/10.5194/hess-23-5089-2019)
 
     This finding surprised many in the community. A "generic" neural network, with no
     explicit representation of infiltration, soil moisture, or routing, somehow learned
@@ -100,8 +104,9 @@ def _(mo):
     | 2018 | Kratzert et al. | First large-scale LSTM for rainfall-runoff; competitive with SAC-SMA |
     | 2019 | Kratzert et al. | Regional LSTM outperforms basin-specific calibrated models |
     | 2021 | Nearing et al. | "What role does hydrology play..." - DL vs process models debate |
-    | 2022 | Lees et al. | Benchmarking across CAMELS datasets globally |
-    | 2024 | Frame et al. | Hybrid approaches combining physics and ML |
+    | 2021 | [Lees et al.](https://doi.org/10.5194/hess-25-5517-2021) | LSTM and conceptual model benchmark in Great Britain |
+    | 2022 | [Frame et al.](https://doi.org/10.5194/hess-26-3377-2022) | Rainfall–runoff prediction for extreme events |
+    | 2024 | [Nearing et al.](https://doi.org/10.1038/s41586-024-07145-1) | Global riverine flood forecasting with explicit lead times |
 
     The 2021 Nearing et al. paper is particularly important. It argued that in data-rich
     scenarios, deep learning models can extract more information from the available data
@@ -235,7 +240,8 @@ def _(mo):
     and experiment with the code. Notebooks marked *(optional)* can be skipped without
     breaking the tutorial flow.
 
-    **Core path: ~13 hours | Full tutorial: ~18 hours**
+    **First session (01, 02, 16)** takes about 2½ hours. **Core modelling
+    (01–07)** takes about 9 hours. Regional training time varies with hardware.
 
     ### Phase 1: Foundations (You are here)
     | Notebook | Topic | Time |
@@ -267,6 +273,7 @@ def _(mo):
     | **13** | Non-stationarity and robustness | 1 hr |
     | **14** | Grand model comparison | 1 hr |
     | **15** | Practical guide and next steps | 30 min |
+    | **16** | One-day-ahead forecasting for a Nepal gauge | 30 min |
 
     ### What You'll Have at the End
 
@@ -406,7 +413,7 @@ def _(mo):
     3. Nearing, G. S., et al. (2021). "What role does hydrological science play in the age of machine learning?" *Water Resources Research*, 57(1), e2020WR028091.
 
     ### Datasets
-    - [CAMELS-CH](https://doi.org/10.5281/zenodo.7944025) - Swiss catchment data used in this tutorial
+    - [Höge et al. (2023), CAMELS-CH data paper](https://doi.org/10.5194/essd-15-5755-2023) and [dataset v0.9](https://doi.org/10.5281/zenodo.15025258)
     - [CAMELS (US)](https://ral.ucar.edu/solutions/products/camels) - Original large-sample dataset
 
     ### Code & Tools

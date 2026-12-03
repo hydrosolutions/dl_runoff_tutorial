@@ -230,10 +230,9 @@ def _(Path, np, pd, torch):
     from src.data_loader import (
         DEFAULT_FORCING_VARS,
         DEFAULT_TARGET,
-        DEFAULT_TRAIN_END,
-        DEFAULT_VAL_END,
         Normalizer,
         create_sequences,
+        temporal_split,
     )
 
     # -----------------------------------------------------------------------
@@ -309,9 +308,8 @@ def _(Path, np, pd, torch):
         FOCUS_BASIN = "synthetic"
 
     # ── Temporal split ──────────────────────────────────────────────────────
-    _df_train = df_focus.loc[:DEFAULT_TRAIN_END].copy()
-    _df_val = df_focus.loc[DEFAULT_TRAIN_END:DEFAULT_VAL_END].iloc[1:].copy()
-    _df_test = df_focus.loc[DEFAULT_VAL_END:].iloc[1:].copy()
+    _splits = temporal_split(df_focus)
+    _df_train, _df_val, _df_test = (_splits[part].copy() for part in ("train", "val", "test"))
 
     print(f"Train: {len(_df_train):,} days  ({_df_train.index.min().date()} to {_df_train.index.max().date()})")
     print(f"Val:   {len(_df_val):,} days  ({_df_val.index.min().date()} to {_df_val.index.max().date()})")
@@ -331,10 +329,6 @@ def _(Path, np, pd, torch):
         _df[DEFAULT_TARGET] = target_normalizer.transform(
             _df[[DEFAULT_TARGET]].values
         ).ravel()
-
-    _df_train = _df_train.dropna()
-    _df_val = _df_val.dropna()
-    _df_test = _df_test.dropna()
 
     # ── Create sliding-window sequences ─────────────────────────────────────
     # 90 days captures most hydrological memory (snowmelt, soil moisture,
@@ -370,7 +364,9 @@ def _(Path, np, pd, torch):
     print(f"  Val:   {X_val.shape}")
     print(f"  Test:  {X_test.shape}")
     print(f"Features: {_forcing_cols}")
+    DATASET = "NB09 synthetic" if USE_SYNTHETIC else df_focus.attrs.get("dataset")
     return (
+        DATASET,
         N_FEATURES,
         SEQ_LENGTH,
         TSMixerModel,
@@ -1270,6 +1266,7 @@ def _(mo):
 
 @app.cell
 def _(
+    DATASET,
     Path,
     dates_test,
     FOCUS_BASIN,
@@ -1282,50 +1279,29 @@ def _(
     tsmixer_pred,
     tsmixer_true,
 ):
+    from src.data_loader import save_predictions as _save_predictions
+
     # -----------------------------------------------------------------------
     # Save TSMixer, SSM, and Mamba predictions
     # -----------------------------------------------------------------------
 
     _output_dir = Path(__file__).parent.parent / "outputs" / "predictions"
-    _output_dir.mkdir(parents=True, exist_ok=True)
-
-    _n_test = len(tsmixer_true)
-
-    # TSMixer predictions
-    _tsmixer_df = pd.DataFrame({
-        "basin_id": [FOCUS_BASIN] * _n_test,
-        "date": dates_test[:_n_test],
-        "observed": tsmixer_true,
-        "predicted": tsmixer_pred,
-        "split": ["test"] * _n_test,
-    })
-    _tsmixer_path = _output_dir / "tsmixer.parquet"
-    _tsmixer_df.to_parquet(_tsmixer_path, index=False)
-    print(f"TSMixer predictions saved to {_tsmixer_path}")
-
-    # SSM predictions
-    _ssm_df = pd.DataFrame({
-        "basin_id": [FOCUS_BASIN] * _n_test,
-        "date": dates_test[:_n_test],
-        "observed": ssm_true,
-        "predicted": ssm_pred,
-        "split": ["test"] * _n_test,
-    })
-    _ssm_path = _output_dir / "ssm.parquet"
-    _ssm_df.to_parquet(_ssm_path, index=False)
-    print(f"SSM predictions saved to {_ssm_path}")
-
-    # Mamba predictions
-    _mamba_df = pd.DataFrame({
-        "basin_id": [FOCUS_BASIN] * _n_test,
-        "date": dates_test[:_n_test],
-        "observed": mamba_true,
-        "predicted": mamba_pred,
-        "split": ["test"] * _n_test,
-    })
-    _mamba_path = _output_dir / "mamba.parquet"
-    _mamba_df.to_parquet(_mamba_path, index=False)
-    print(f"Mamba predictions saved to {_mamba_path}")
+    for _name, _observed, _predicted in (
+        ("tsmixer", tsmixer_true, tsmixer_pred),
+        ("ssm", ssm_true, ssm_pred),
+        ("mamba", mamba_true, mamba_pred),
+    ):
+        _save_predictions(
+            basin_ids=np.full(len(dates_test), FOCUS_BASIN),
+            dates=dates_test,
+            observed=_observed,
+            predicted=_predicted,
+            split=np.full(len(dates_test), "test"),
+            model_name=_name,
+            output_dir=_output_dir,
+            dataset=DATASET,
+            lead_days=0,
+        )
 
     # List all available predictions
     _available = sorted(f.stem for f in _output_dir.glob("*.parquet"))

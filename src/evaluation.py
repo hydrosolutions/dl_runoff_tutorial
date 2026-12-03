@@ -139,6 +139,59 @@ def _evaluate_per_basin(
 # ---------------------------------------------------------------------------
 
 
+def align_test_predictions(
+    predictions: dict[str, pd.DataFrame],
+) -> dict[str, pd.DataFrame]:
+    """Keep shared test basin–dates with finite values and matching observations."""
+    keys = ["basin_id", "date"]
+    indexed = {}
+    common = None
+    for name, frame in predictions.items():
+        test = frame.loc[frame["split"].eq("test")].copy()
+        test["basin_id"] = test["basin_id"].astype("string")
+        test["date"] = pd.to_datetime(test["date"], errors="coerce", utc=True).dt.tz_localize(None)
+        for column in ("observed", "predicted"):
+            test[column] = pd.to_numeric(test[column], errors="coerce")
+        test = test.loc[np.isfinite(test[["observed", "predicted"]]).all(axis=1)]
+        test = test.dropna(subset=keys).set_index(keys)
+        if test.index.has_duplicates:
+            raise ValueError(f"{name} has duplicate test basin–dates.")
+        indexed[name] = test
+        common = test.index if common is None else common.intersection(test.index)
+
+    if common is None or common.empty:
+        return {}
+    reference = next(iter(indexed.values())).loc[common, "observed"]
+    consistent = np.logical_and.reduce(
+        [np.isclose(frame.loc[common, "observed"], reference, atol=1e-6) for frame in indexed.values()]
+    )
+    common = common[consistent].sort_values()
+    if common.empty:
+        return {}
+    return {
+        name: frame.loc[common].assign(observed=reference.loc[common]).reset_index()
+        for name, frame in indexed.items()
+    }
+
+
+def select_aligned_predictions(
+    predictions: dict[str, pd.DataFrame], min_rows: int = 30,
+) -> dict[str, pd.DataFrame]:
+    """Add models in order of preference while retaining enough shared test rows."""
+    selected = {}
+    aligned = {}
+    for name, frame in predictions.items():
+        try:
+            candidate = align_test_predictions({**selected, name: frame})
+        except ValueError as error:
+            print(f"Skipping {name}: {error}")
+            continue
+        if candidate and len(candidate[name]) >= min_rows:
+            selected[name] = frame
+            aligned = candidate
+    return aligned
+
+
 def compare_models(
     prediction_dir: Union[str, Path] = "outputs/predictions/",
     aggregate: str = "median_of_basins",
@@ -258,6 +311,78 @@ def compare_models(
 # ---------------------------------------------------------------------------
 
 
+def paired_nse_block_bootstrap(
+    baseline: pd.DataFrame,
+    candidate: pd.DataFrame,
+    block_days: int = 30,
+    n_bootstrap: int = 1000,
+    seed: int = 42,
+) -> dict[str, float | int]:
+    """Estimate a 95% interval for mean per-basin NSE gain on fixed gauges.
+
+    Use shared test dates complete across the included basins. Sample the same
+    overlapping blocks of consecutive days for both models and every basin.
+    Dates outside any full block are excluded from the estimate and interval.
+    """
+    if block_days < 2 or n_bootstrap < 2:
+        raise ValueError("Use at least two days per block and at least two resamples.")
+
+    matched = align_test_predictions({"baseline": baseline, "candidate": candidate})
+    if not matched:
+        raise ValueError("The models have no matching test observations.")
+
+    reference = matched["baseline"].pivot(index="date", columns="basin_id", values="observed").dropna()
+    dates = reference.index
+    n_starts = len(dates) - block_days + 1
+    if n_starts <= 0 or not dates.equals(dates.normalize()):
+        raise ValueError(f"The comparison needs shared daily data and complete {block_days}-day blocks.")
+    starts = np.flatnonzero(
+        (dates[block_days - 1:] - dates[:n_starts]) == pd.Timedelta(days=block_days - 1)
+    )
+    blocks = starts[:, None] + np.arange(block_days)
+    covered = np.unique(blocks)
+    if len(covered) < 2 * block_days:
+        raise ValueError(f"The comparison needs at least {2 * block_days} days in complete blocks.")
+
+    observed = reference.to_numpy()
+    squared_errors = []
+    for frame in matched.values():
+        predicted = frame.pivot(index="date", columns="basin_id", values="predicted")
+        squared_errors.append((predicted.reindex_like(reference).to_numpy() - observed) ** 2)
+    error_gain = squared_errors[0] - squared_errors[1]
+
+    def mean_nse_gain(indices):
+        sample = observed[indices]
+        variance = sample.var(axis=0)
+        if np.any(variance == 0):
+            return np.nan
+        # NSE(candidate) - NSE(baseline) uses the same denominator in each basin.
+        return float(np.mean(error_gain[indices].mean(axis=0) / variance))
+
+    estimate = mean_nse_gain(covered)
+    if not np.isfinite(estimate):
+        raise ValueError("NSE needs variable observed flows at every included basin.")
+    rng = np.random.default_rng(seed)
+    n_blocks = (len(covered) + block_days - 1) // block_days
+    gains = np.empty(n_bootstrap)
+    for i in range(n_bootstrap):
+        block_ids = rng.integers(len(blocks), size=n_blocks)
+        indices = blocks[block_ids].ravel()[:len(covered)]
+        gains[i] = mean_nse_gain(indices)
+    valid_gains = gains[np.isfinite(gains)]
+    if len(valid_gains) < 2:
+        raise ValueError("Too few resamples have variable flows at every included basin.")
+    lower, upper = np.quantile(valid_gains, [0.025, 0.975])
+    return {
+        "gain": estimate,
+        "lower": float(lower),
+        "upper": float(upper),
+        "days": len(covered),
+        "basins": reference.shape[1],
+        "valid_resamples": len(valid_gains),
+    }
+
+
 def bootstrap_confidence_intervals(
     observed: np.ndarray,
     predicted: np.ndarray,
@@ -267,6 +392,10 @@ def bootstrap_confidence_intervals(
 ) -> dict:
     """
     Compute bootstrap confidence intervals for NSE and KGE.
+
+    This resamples individual observed–predicted pairs and assumes they are
+    independent. For comparing daily runoff simulations, use a paired
+    block bootstrap to account for serial dependence.
 
     Resampling is performed *with replacement* on the paired
     (observed, predicted) values.  For each bootstrap sample the NSE and KGE
