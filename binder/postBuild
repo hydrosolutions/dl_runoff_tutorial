@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.9.1+cpu
+config_dir="$(jupyter --config-dir)"
+mkdir -p "$config_dir"
+cp binder/jupyter_server_config.py "$config_dir/"

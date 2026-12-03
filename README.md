@@ -9,11 +9,14 @@ meteorology, including the target day's inputs. The Nepal exercise implements a
 one-day-ahead forecast with an explicit information cutoff and a persistence
 baseline.
 
+Read the [GitBook course](book/README.md) alongside the interactive notebooks.
+You can also [launch the first session in Binder](book/binder.md).
+
 ## Quick start
 
 You need Python 3.12, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/),
-and a [Rust toolchain](https://rustup.rs/) for the HBV dependency. With access
-to the HydroSolutions repository, clone it and change into its directory:
+and a [Rust toolchain](https://rustup.rs/) for the HBV dependency. Clone the
+HydroSolutions repository and change into its directory:
 
 ```sh
 git clone https://github.com/hydrosolutions/dl_runoff_tutorial.git
