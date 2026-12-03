@@ -2,8 +2,6 @@
 
 import sys
 
-from traitlets.config import get_config
-
 notebooks = {
     "runoff-intro": ("Introduction", "notebooks/01_introduction.py"),
     "runoff-regression": ("Regression to neural networks", "notebooks/02_from_regression_to_nn.py"),
